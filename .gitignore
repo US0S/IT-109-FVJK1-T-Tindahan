@@ -22,3 +22,6 @@ logs
 .env
 .env.*
 !.env.example
+
+# Java / Maven build outputs
+backend/target/ 
