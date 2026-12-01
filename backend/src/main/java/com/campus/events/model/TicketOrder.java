@@ -27,6 +27,9 @@ public class TicketOrder {
 
   @Enumerated(EnumType.STRING)
   private TicketStatus status = TicketStatus.UNPAID;
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "payment_session_id")
+  private PaymentSession paymentSession;
   private String paymentReference;
   private Instant paidAt;
   private Instant usedAt;
@@ -44,6 +47,8 @@ public class TicketOrder {
   public void setQuantity(int quantity) { this.quantity = quantity; }
   public TicketStatus getStatus() { return status; }
   public void setStatus(TicketStatus status) { this.status = status; }
+  public PaymentSession getPaymentSession() { return paymentSession; }
+  public void setPaymentSession(PaymentSession paymentSession) { this.paymentSession = paymentSession; }
   public String getPaymentReference() { return paymentReference; }
   public void setPaymentReference(String paymentReference) { this.paymentReference = paymentReference; }
   public Instant getPaidAt() { return paidAt; }

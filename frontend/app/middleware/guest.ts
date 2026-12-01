@@ -1,8 +1,4 @@
 export default defineNuxtRouteMiddleware(async () => {
-  try {
-    await $fetch("/api/me");
-    return navigateTo("/dashboard");
-  } catch {
-    return;
-  }
+  const user = await useAuth().currentUser();
+  if (user) return navigateTo("/dashboard");
 });

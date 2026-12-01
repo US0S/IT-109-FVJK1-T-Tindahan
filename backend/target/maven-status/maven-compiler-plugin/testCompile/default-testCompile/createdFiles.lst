@@ -1,0 +1,3 @@
+com\campus\events\security\AuthenticationFlowTest.class
+com\campus\events\repository\CampusEventRepositoryTest.class
+com\campus\events\service\TicketOrderServiceTest.class

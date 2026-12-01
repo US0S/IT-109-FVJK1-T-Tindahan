@@ -1,0 +1,4 @@
+-------------------------------------------------------------------------------
+Test set: com.campus.events.repository.CampusEventRepositoryTest
+-------------------------------------------------------------------------------
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 51.18 s -- in com.campus.events.repository.CampusEventRepositoryTest

@@ -1,58 +1,68 @@
 package com.campus.events.controller;
 
-import com.campus.events.model.TicketTier;
-import com.campus.events.repository.CampusEventRepository;
-import com.campus.events.repository.TicketTierRepository;
+import com.campus.events.dto.EventDtos.TicketTierResponse;
+import com.campus.events.model.User;
+import com.campus.events.service.TicketTierService;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
+import java.util.List;
 import java.util.UUID;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/ticket-tiers")
 public class TicketTierController {
-  public record TierRequest(UUID eventId, String name, int priceInCentavos, int capacity) {}
+  public record TierRequest(
+    @NotNull UUID eventId,
+    @NotBlank String name,
+    @NotNull @Min(0) Integer priceInCentavos,
+    @NotNull @Positive Integer capacity
+  ) {}
 
-  private final TicketTierRepository tiers;
-  private final CampusEventRepository events;
+  private final TicketTierService tiers;
 
-  public TicketTierController(TicketTierRepository tiers, CampusEventRepository events) {
+  public TicketTierController(TicketTierService tiers) {
     this.tiers = tiers;
-    this.events = events;
   }
 
   @GetMapping
-  public java.util.List<TicketTier> findAll() {
-    return tiers.findAll();
+  public List<TicketTierResponse> findAll() {
+    return tiers.findAvailable();
   }
 
   @PostMapping
-  @PreAuthorize("hasAnyRole('EVENT_ORGANIZER','SUPER_ADMIN')")
-  public TicketTier create(@RequestBody TierRequest request) {
-    var event = events.findById(request.eventId())
-      .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Event not found"));
-    TicketTier tier = new TicketTier();
-    tier.setEvent(event);
-    tier.setName(request.name());
-    tier.setPriceInCentavos(request.priceInCentavos());
-    tier.setCapacity(request.capacity());
-    return tiers.save(tier);
+  @PreAuthorize("hasAnyRole('ATTENDEE','EVENT_ORGANIZER','SUPER_ADMIN')")
+  public TicketTierResponse create(
+    @Valid @RequestBody TierRequest request,
+    @AuthenticationPrincipal User actor
+  ) {
+    return tiers.create(
+      request.eventId(),
+      request.name(),
+      request.priceInCentavos(),
+      request.capacity(),
+      actor
+    );
   }
 
   @PatchMapping("/{id}")
-  @PreAuthorize("hasAnyRole('EVENT_ORGANIZER','SUPER_ADMIN')")
-  public TicketTier update(@PathVariable UUID id, @RequestBody TierRequest request) {
-    TicketTier tier = tiers.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Tier not found"));
-    if (request.name() != null) tier.setName(request.name());
-    if (request.priceInCentavos >= 0) tier.setPriceInCentavos(request.priceInCentavos());
-    if (request.capacity > 0) tier.setCapacity(request.capacity());
-    return tiers.save(tier);
+  @PreAuthorize("hasAnyRole('ATTENDEE','EVENT_ORGANIZER','SUPER_ADMIN')")
+  public TicketTierResponse update(
+    @PathVariable UUID id,
+    @RequestBody TierRequest request,
+    @AuthenticationPrincipal User actor
+  ) {
+    return tiers.update(id, request.name(), request.priceInCentavos(), request.capacity(), actor);
   }
 
   @DeleteMapping("/{id}")
-  @PreAuthorize("hasAnyRole('EVENT_ORGANIZER','SUPER_ADMIN')")
-  public void delete(@PathVariable UUID id) {
-    tiers.deleteById(id);
+  @PreAuthorize("hasAnyRole('ATTENDEE','EVENT_ORGANIZER','SUPER_ADMIN')")
+  public void delete(@PathVariable UUID id, @AuthenticationPrincipal User actor) {
+    tiers.delete(id, actor);
   }
 }

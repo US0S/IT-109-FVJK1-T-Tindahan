@@ -1,50 +1,45 @@
 <script setup lang="ts">
+import { apiMessage } from "~/composables/useApi";
+import { emailPattern, passwordPattern, usernamePattern } from "~/utils/validation";
+
 definePageMeta({ middleware: "guest" });
 
+const auth = useAuth();
 const username = ref("");
 const email = ref("");
 const password = ref("");
 const role = ref<"ATTENDEE" | "EVENT_ORGANIZER">("ATTENDEE");
+const googleClientAvailable = Boolean(useRuntimeConfig().public.googleClientId);
 const error = ref("");
 const loading = ref(false);
-const usernameRegex = /^[A-Za-z0-9_]{3,20}$/;
-const passwordRegex =
-  /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)[A-Za-z\d@$!%*?&#]{8,64}$/;
 
 async function submit() {
   error.value = "";
-  if (!usernameRegex.test(username.value.trim())) {
+  if (!usernamePattern.test(username.value.trim())) {
     error.value =
-      "Username must be 3-20 characters using only letters, numbers, or underscores.";
+      "Use a 3-20 character username or email address. Usernames can contain letters, numbers, and underscores.";
     return;
   }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim())) {
+  if (!emailPattern.test(email.value.trim())) {
     error.value = "Enter a valid email address.";
     return;
   }
-  if (!passwordRegex.test(password.value)) {
+  if (!passwordPattern.test(password.value)) {
     error.value =
       "Password must be 8-64 characters with uppercase, lowercase, and a number.";
     return;
   }
   loading.value = true;
   try {
-    await $fetch("/api/auth/register", {
-      method: "POST",
-      body: {
-        username: username.value,
-        email: email.value,
-        password: password.value,
-        role: role.value,
-      },
+    await auth.register({
+      username: username.value.trim(),
+      email: email.value.trim(),
+      password: password.value,
+      role: role.value,
     });
-    await navigateTo("/login");
-  } catch (caught: any) {
-    error.value =
-      caught?.data?.message ||
-      caught?.data?.statusMessage ||
-      (Array.isArray(caught?.data) ? caught.data.join(" ") : "") ||
-      "Unable to create account.";
+    await navigateTo(`/verify-email?email=${encodeURIComponent(email.value.trim())}`);
+  } catch (caught) {
+    error.value = apiMessage(caught, "Unable to create account.");
   } finally {
     loading.value = false;
   }
@@ -55,7 +50,9 @@ async function submit() {
   <main class="auth-page">
     <section class="auth-card">
       <div class="brand">
-        <span class="brand-mark">C</span>
+        <span class="brand-mark">
+          <img src="/campus-events-logo.jpg" alt="" />
+        </span>
         <span>Campus Events</span>
       </div>
       <h1>Create your account</h1>
@@ -67,7 +64,8 @@ async function submit() {
           <input
             v-model="username"
             autocomplete="username"
-            placeholder="Username"
+            maxlength="20"
+            placeholder="Username or short email"
             required
           />
         </label>
@@ -87,7 +85,7 @@ async function submit() {
             v-model="password"
             type="password"
             autocomplete="new-password"
-            placeholder="Passowrd"
+            placeholder="Password"
             required
           />
         </label>
@@ -104,6 +102,8 @@ async function submit() {
         </button>
       </form>
 
+      <div class="auth-divider"><span>or</span></div>
+      <GoogleSignInButton v-if="googleClientAvailable" redirect-to="/dashboard" />
       <p class="switch">
         Already registered? <NuxtLink to="/login">Sign in</NuxtLink>
       </p>

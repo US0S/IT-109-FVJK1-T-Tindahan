@@ -1,55 +1,178 @@
 <script setup lang="ts">
-definePageMeta({ middleware: "auth" });
+import { BadgeCheck, ClipboardList, CircleDollarSign } from "@lucide/vue";
+import type { CampusEvent, SalesReport } from "~/types/api";
+import { apiMessage, useApi } from "~/composables/useApi";
+import { formatCentavos } from "~/utils/currency";
 
-const events = ref<any[]>([]);
-const reports = ref<any[]>([]);
+definePageMeta({
+  middleware: ["auth", "role"],
+  requiredRoles: ["SUPER_ADMIN"],
+});
+
+const api = useApi();
+const events = ref<CampusEvent[]>([]);
+const reports = ref<SalesReport[]>([]);
 const error = ref("");
+const success = ref("");
+const updatingEvent = ref<string | null>(null);
 
-async function load() {
+async function loadAdminData() {
+  error.value = "";
   try {
-    events.value = await $fetch("/api/campus-events");
-    reports.value = await $fetch("/api/campus-events/reports/sales");
-  } catch (caught: any) {
-    error.value = caught?.data?.message || "Unable to load admin data.";
+    const [nextEvents, nextReports] = await Promise.all([
+      api.request<CampusEvent[]>("/api/campus-events"),
+      api.request<SalesReport[]>("/api/campus-events/reports/sales"),
+    ]);
+    events.value = nextEvents;
+    reports.value = nextReports;
+  } catch (caught) {
+    error.value = apiMessage(caught, "Unable to load administration data.");
   }
 }
 
-async function approve(id: string) {
-  await $fetch(`/api/campus-events/${id}/approve`, { method: "POST" });
-  await load();
-}
+await loadAdminData();
 
-async function reject(id: string) {
-  await $fetch(`/api/campus-events/${id}/reject`, { method: "POST" });
-  await load();
-}
+const pendingEvents = computed(
+  () => events.value.filter((event) => event.status === "PENDING_APPROVAL"),
+);
+const totalRevenue = computed(() =>
+  reports.value.reduce((sum, report) => sum + report.revenueInCentavos, 0),
+);
 
-await load();
+async function updateStatus(event: CampusEvent, decision: "approve" | "reject") {
+  error.value = "";
+  success.value = "";
+  updatingEvent.value = event.id;
+  try {
+    await api.request(`/api/campus-events/${event.id}/${decision}`, {
+      method: "POST",
+    });
+    success.value = `${event.title} was ${decision === "approve" ? "approved" : "rejected"}.`;
+    await loadAdminData();
+  } catch (caught) {
+    error.value = apiMessage(caught, `Unable to ${decision} this event.`);
+  } finally {
+    updatingEvent.value = null;
+  }
+}
 </script>
 
 <template>
-  <main class="page">
-    <div class="page-header">
-      <h1>Super Admin Workspace</h1>
-      <NuxtLink class="workspace-link" to="/dashboard">Dashboard</NuxtLink>
+  <WorkspaceShell
+    title="Administration"
+    eyebrow="Super admin"
+    description="Review publication requests and monitor campus-wide ticket revenue."
+  >
+    <div class="workspace-stack">
+      <section class="metric-grid" aria-label="Administration summary">
+        <article class="metric-card">
+          <div class="flex items-center justify-between">
+            <p class="metric-label">Events in system</p>
+            <ClipboardList class="h-5 w-5 text-indigo-500" aria-hidden="true" />
+          </div>
+          <p class="metric-value">{{ events.length }}</p>
+          <p class="metric-note">Across all organizer accounts</p>
+        </article>
+        <article class="metric-card">
+          <div class="flex items-center justify-between">
+            <p class="metric-label">Awaiting review</p>
+            <BadgeCheck class="h-5 w-5 text-amber-600" aria-hidden="true" />
+          </div>
+          <p class="metric-value">{{ pendingEvents.length }}</p>
+          <p class="metric-note">Pending approval</p>
+        </article>
+        <article class="metric-card">
+          <div class="flex items-center justify-between">
+            <p class="metric-label">Reported revenue</p>
+            <CircleDollarSign class="h-5 w-5 text-indigo-500" aria-hidden="true" />
+          </div>
+          <p class="metric-value">{{ formatCentavos(totalRevenue) }}</p>
+          <p class="metric-note">Paid and used ticket orders</p>
+        </article>
+      </section>
+
+      <p v-if="error" class="error" role="alert">{{ error }}</p>
+      <p v-if="success" class="notice notice-success" role="status">
+        {{ success }}
+      </p>
+
+      <section class="panel">
+        <div class="panel-heading">
+          <div>
+            <h2>Publication queue</h2>
+            <p>Approve events that are ready to be published.</p>
+          </div>
+          <BadgeCheck class="h-5 w-5 text-indigo-500" aria-hidden="true" />
+        </div>
+
+        <div v-if="pendingEvents.length" class="approval-grid">
+          <article
+            v-for="event in pendingEvents"
+            :key="event.id"
+            class="approval-card"
+          >
+            <div class="event-card-top">
+              <h3>{{ event.title }}</h3>
+              <span class="status-badge status-pending_approval">Pending</span>
+            </div>
+            <p>{{ event.description }}</p>
+            <p><strong>Venue:</strong> {{ event.venue }}</p>
+            <p><strong>Organizer:</strong> {{ event.organizer?.username }}</p>
+            <div class="approval-actions">
+              <button
+                type="button"
+                :disabled="updatingEvent === event.id"
+                @click="updateStatus(event, 'approve')"
+              >
+                {{ updatingEvent === event.id ? "Saving…" : "Approve event" }}
+              </button>
+              <button
+                type="button"
+                class="button-danger"
+                :disabled="updatingEvent === event.id"
+                @click="updateStatus(event, 'reject')"
+              >
+                Reject
+              </button>
+            </div>
+          </article>
+        </div>
+        <div v-else class="empty-state">
+          <div>
+            <h3>Queue is clear</h3>
+            <p>There are no events waiting for approval.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-heading">
+          <div>
+            <h2>Sales overview</h2>
+            <p>Revenue is shown in Philippine pesos from centavo totals.</p>
+          </div>
+          <NuxtLink class="text-link" to="/tickets">View ticket orders</NuxtLink>
+        </div>
+        <div v-if="reports.length" class="sales-list">
+          <article
+            v-for="report in reports"
+            :key="report.eventId"
+            class="sales-row"
+          >
+            <div>
+              <strong>{{ report.title }}</strong>
+              <small>{{ report.status.replaceAll("_", " ") }}</small>
+            </div>
+            <strong>{{ formatCentavos(report.revenueInCentavos) }}</strong>
+          </article>
+        </div>
+        <div v-else class="empty-state">
+          <div>
+            <h3>No sales to report</h3>
+            <p>Event revenue will appear here after ticket orders are paid.</p>
+          </div>
+        </div>
+      </section>
     </div>
-    <p v-if="error" class="error">{{ error }}</p>
-
-    <section class="page-grid">
-      <article v-for="event in events" :key="event.id" class="card">
-        <h2>{{ event.title }}</h2>
-        <p>Status: <strong>{{ event.status }}</strong></p>
-        <button v-if="event.status !== 'PUBLISHED'" @click="approve(event.id)">Approve</button>
-        <button v-if="event.status !== 'REJECTED'" class="danger" @click="reject(event.id)">Reject</button>
-      </article>
-    </section>
-
-    <h2>Sales Reports</h2>
-    <section class="page-grid">
-      <article v-for="report in reports" :key="report.eventId" class="card">
-        <h3>{{ report.title }}</h3>
-        <p>Revenue: ₱{{ (report.revenueInCentavos / 100).toFixed(2) }}</p>
-      </article>
-    </section>
-  </main>
+  </WorkspaceShell>
 </template>

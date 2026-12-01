@@ -15,6 +15,9 @@ public class JwtService {
   private final SecretKey key;
 
   public JwtService(@Value("${jwt.secret}") String secret) {
+    if (secret == null || secret.getBytes(StandardCharsets.UTF_8).length < 32) {
+      throw new IllegalArgumentException("JWT_SECRET must contain at least 32 UTF-8 bytes");
+    }
     this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
   }
 

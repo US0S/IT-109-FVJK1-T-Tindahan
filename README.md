@@ -2,6 +2,8 @@
 
 Full-stack implementation of Project Idea 4.
 
+For setup, database migrations, optional Google/email/Xendit configuration, and smoke tests, see [HOW_TO_RUN.md](./HOW_TO_RUN.md).
+
 ## Technology Stack
 
 | Layer         | Technology                                        |
@@ -21,7 +23,7 @@ backend/   Spring Boot REST API
 
 ## Roles
 
-- Attendee: browse published events and purchase/view tickets.
+- Attendee: browse published events, create events for review, and purchase/view tickets.
 - Event Organizer: create events, manage ticket tiers/capacity, and verify tickets.
 - Super Admin: approve/reject events and view sales reports.
 
@@ -31,6 +33,7 @@ backend/   Spring Boot REST API
 - Campus event creation, approval, publication, editing, and cancellation
 - Ticket tiers with capacity and price in Philippine centavos
 - Ticket order creation and payment status
+- Email verification, Google Identity Services sign-in, and Xendit sandbox checkout
 - Unique ticket UUID generation
 - QR ticket verification and one-time `USED` status
 - Sales and revenue summaries
@@ -56,8 +59,15 @@ Requirements:
 
 ```powershell
 cd backend
+$env:DB_PASSWORD = "<your-local-postgres-password>"
+$env:JWT_SECRET = "<at-least-32-random-bytes>"
+$env:SEED_SUPER_ADMIN_PASSWORD = "<local-super-admin-password>"
+$env:SEED_ORGANIZER_PASSWORD = "<local-organizer-password>"
+$env:SEED_ATTENDEE_PASSWORD = "<local-attendee-password>"
 .\mvnw.cmd spring-boot:run
 ```
+
+`AUTH_COOKIE_SECURE` defaults to `false` for local HTTP. Set it to `true` behind HTTPS. Set `SEED_DEMO_DATA=false` to disable demo account/event creation.
 
 The backend runs at `http://127.0.0.1:3002/api`.
 
@@ -77,13 +87,11 @@ Nuxt proxies `/api/**` to the Spring Boot backend.
 
 | Nickname          | Email                    | Password        | Role            |
 | ----------------- | ------------------------ | --------------- | --------------- |
-| `super_admin`     | `super.admin@campus.edu` | `CampusAdmin1!` | Super Admin     |
-| `event_organizer` | `organizer@campus.edu`   | `Organizer1!`   | Event Organizer |
-| `campus_attendee` | `attendee@campus.edu`    | `Attendee1!`    | Attendee        |
+| `super_admin`     | `super.admin@campus.edu` | `SEED_SUPER_ADMIN_PASSWORD` | Super Admin |
+| `event_organizer` | `organizer@campus.edu`   | `SEED_ORGANIZER_PASSWORD`  | Event Organizer |
+| `campus_attendee` | `attendee@campus.edu`    | `SEED_ATTENDEE_PASSWORD`   | Attendee |
 
-Login uses email. Username/nickname is displayed after sign-in.
-
-Change seeded passwords before deployment.
+Set the corresponding environment variables before starting the backend. Login uses email; the username/nickname is displayed after sign-in.
 
 ## Validation
 
