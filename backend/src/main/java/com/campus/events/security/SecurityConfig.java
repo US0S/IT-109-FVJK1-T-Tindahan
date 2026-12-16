@@ -4,6 +4,7 @@ import java.util.List;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -34,7 +35,21 @@ public class SecurityConfig {
       .formLogin(AbstractHttpConfigurer::disable)
       .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
       .authorizeHttpRequests(auth -> auth
-        .anyRequest().permitAll()
+        .requestMatchers(
+          "/api/auth/register",
+          "/api/auth/login",
+          "/api/auth/google",
+          "/api/auth/verify-email",
+          "/api/auth/resend-verification",
+          "/api/webhooks/xendit"
+        ).permitAll()
+        .requestMatchers(HttpMethod.GET, "/api/campus-events/published", "/api/ticket-tiers").permitAll()
+        .anyRequest().authenticated()
+      )
+      .exceptionHandling(errors -> errors
+        .authenticationEntryPoint((request, response, exception) ->
+          response.sendError(HttpStatus.UNAUTHORIZED.value(), "Authentication required")
+        )
       )
       .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);
     return http.build();

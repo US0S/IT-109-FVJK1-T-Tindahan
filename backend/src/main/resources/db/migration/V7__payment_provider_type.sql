@@ -1,0 +1,2 @@
+ALTER TABLE payment_sessions
+    ADD COLUMN provider_type VARCHAR(32) NOT NULL DEFAULT 'PAYMENT_SESSION';

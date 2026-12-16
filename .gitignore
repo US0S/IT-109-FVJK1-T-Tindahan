@@ -24,6 +24,12 @@ logs
 !.env.example
 
 # Java / Maven build outputs
+<<<<<<< HEAD
 backend/target/ 
+=======
+backend/target/ target/
+.vscode/
+
+>>>>>>> appmod/java-upgrade-20261216073221
 .env
 backend/target/
