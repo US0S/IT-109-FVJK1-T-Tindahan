@@ -17,7 +17,8 @@
   <name>Campus Event Booking Backend</name>
 
   <properties>
-    <java.version>21</java.version>
+    <java.version>25</java.version>
+    <byte-buddy.version>1.18.17</byte-buddy.version>
   </properties>
 
   <dependencies>

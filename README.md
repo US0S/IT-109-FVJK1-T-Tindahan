@@ -53,7 +53,7 @@ Local credentials are development values only. Do not commit production secrets.
 
 Requirements:
 
-- Java 21 or newer
+- Java 25 or newer
 - Maven
 - PostgreSQL 18 or compatible
 

@@ -4,7 +4,7 @@ This guide starts the Java/Spring Boot API, PostgreSQL database, and Nuxt web ap
 
 ## Prerequisites
 
-- Java 21 or newer
+- Java 25 or newer
 - PostgreSQL 18 (or a compatible supported PostgreSQL release) and pgAdmin
 - Node.js LTS and npm
 - Git, if cloning the repository
