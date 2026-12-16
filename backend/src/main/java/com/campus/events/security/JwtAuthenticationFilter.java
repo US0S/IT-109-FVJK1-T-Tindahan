@@ -1,5 +1,6 @@
 package com.campus.events.security;
 
+import io.jsonwebtoken.JwtException;
 import com.campus.events.model.User;
 import com.campus.events.repository.UserRepository;
 import jakarta.servlet.FilterChain;
@@ -43,20 +44,25 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     }
 
     if (token != null) {
+      io.jsonwebtoken.Claims claims;
+      UUID userId;
       try {
-        io.jsonwebtoken.Claims claims = jwtService.parse(token);
-        UUID userId = UUID.fromString(claims.getSubject());
-        User user = users.findById(userId).orElse(null);
-        if (user != null && user.isActive()) {
-          var authentication = new UsernamePasswordAuthenticationToken(
-            user,
-            null,
-            List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name()))
-          );
-          SecurityContextHolder.getContext().setAuthentication(authentication);
-        }
-      } catch (Exception ignored) {
+        claims = jwtService.parse(token);
+        userId = UUID.fromString(claims.getSubject());
+      } catch (JwtException | IllegalArgumentException invalidToken) {
         SecurityContextHolder.clearContext();
+        chain.doFilter(request, response);
+        return;
+      }
+
+      User user = users.findById(userId).orElse(null);
+      if (user != null && user.isActive()) {
+        var authentication = new UsernamePasswordAuthenticationToken(
+          user,
+          null,
+          List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name()))
+        );
+        SecurityContextHolder.getContext().setAuthentication(authentication);
       }
     }
     chain.doFilter(request, response);
