@@ -26,3 +26,6 @@ logs
 # Java / Maven build outputs
 backend/target/ target/
 .vscode/
+
+.env
+backend/target/
