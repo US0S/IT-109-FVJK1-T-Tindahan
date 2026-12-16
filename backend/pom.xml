@@ -19,6 +19,7 @@
   <properties>
     <java.version>25</java.version>
     <byte-buddy.version>1.18.17</byte-buddy.version>
+    <postgresql.version>42.7.12</postgresql.version>
   </properties>
 
   <dependencies>
