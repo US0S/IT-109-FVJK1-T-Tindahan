@@ -171,4 +171,11 @@ public class DataInitializer implements ApplicationRunner {
     }
     return password;
   }
+
+  private String requiredPassword(String password, String variableName) {
+    if (password == null || password.isBlank()) {
+      throw new IllegalStateException(variableName + " must be set when demo seeding is enabled");
+    }
+    return password;
+  }
 }

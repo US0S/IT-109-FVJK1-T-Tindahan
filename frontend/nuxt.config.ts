@@ -39,6 +39,11 @@ export default defineNuxtConfig({
       captchaSiteKey: process.env.NUXT_PUBLIC_CAPTCHA_SITE_KEY || process.env.CAPTCHA_SITE_KEY || ''
     }
   },
+  runtimeConfig: {
+    public: {
+      googleClientId: process.env.NUXT_PUBLIC_GOOGLE_CLIENT_ID || ''
+    }
+  },
   vite: {
     plugins: [tailwindcss()]
   }
