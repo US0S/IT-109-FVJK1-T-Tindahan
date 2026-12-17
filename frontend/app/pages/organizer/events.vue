@@ -32,6 +32,7 @@ const draft = reactive({
   title: "",
   description: "",
   venue: "",
+  category: "OTHER" as CampusEvent["category"],
   posterUrl: "",
   startAt: "",
   endAt: "",
@@ -40,6 +41,7 @@ const eventDraft = reactive({
   title: "",
   description: "",
   venue: "",
+  category: "OTHER" as CampusEvent["category"],
   posterUrl: "",
   startAt: "",
   endAt: "",
@@ -51,6 +53,14 @@ interface TierDraft {
 }
 const newTier = (): TierDraft => ({ name: "", price: "", capacity: "" });
 const tierDrafts = ref<TierDraft[]>([newTier()]);
+const categoryOptions = [
+  { value: "ACADEMIC", label: "Academic" },
+  { value: "ARTS_CULTURE", label: "Arts & culture" },
+  { value: "SPORTS_RECREATION", label: "Sports & recreation" },
+  { value: "COMMUNITY", label: "Community" },
+  { value: "LEADERSHIP", label: "Leadership" },
+  { value: "OTHER", label: "Other" },
+] as const;
 const visibleEvents = computed(() => {
   const query = searchText.value.trim().toLocaleLowerCase();
   return events.value.filter((event) => {
@@ -68,13 +78,6 @@ watch(() => route.query.q, (query) => {
 watch(() => route.query.create, (create) => {
   showCreateForm.value = create === "1";
 }, { immediate: true });
-
-function toggleCreateForm() {
-  const query = { ...route.query };
-  if (showCreateForm.value) delete query.create;
-  else query.create = "1";
-  void router.replace({ path: route.path, query });
-}
 
 function addTierDraft() {
   tierDrafts.value.push(newTier());
@@ -130,6 +133,7 @@ async function createEvent() {
         title: eventDraft.title.trim(),
         description: eventDraft.description.trim(),
         venue: eventDraft.venue.trim(),
+        category: eventDraft.category,
         posterUrl: eventDraft.posterUrl.trim() || null,
         startAt: new Date(eventDraft.startAt).toISOString(),
         endAt: new Date(eventDraft.endAt).toISOString(),
@@ -141,6 +145,7 @@ async function createEvent() {
       title: "",
       description: "",
       venue: "",
+      category: "OTHER",
       posterUrl: "",
       startAt: "",
       endAt: "",
@@ -255,6 +260,7 @@ function editEvent(event: CampusEvent) {
     title: event.title,
     description: event.description,
     venue: event.venue,
+    category: event.category ?? "OTHER",
     posterUrl: event.posterUrl ?? "",
     startAt: toLocalDateTime(event.startAt),
     endAt: toLocalDateTime(event.endAt),
@@ -284,6 +290,7 @@ async function saveEvent(event: CampusEvent) {
         title: draft.title.trim(),
         description: draft.description.trim(),
         venue: draft.venue.trim(),
+        category: draft.category,
         posterUrl: draft.posterUrl.trim() || null,
         startAt: new Date(draft.startAt).toISOString(),
         endAt: new Date(draft.endAt).toISOString(),
@@ -337,11 +344,6 @@ await loadEvents();
     eyebrow="Organizer workspace"
     description="Manage events assigned to your organizer account and track their approval status."
   >
-    <template #actions>
-      <button class="button" type="button" @click="toggleCreateForm">
-        {{ showCreateForm ? "Close form" : "Create event" }}
-      </button>
-    </template>
     <section v-if="showCreateForm" class="panel event-create-panel">
       <div class="panel-heading">
         <div>
@@ -361,6 +363,14 @@ await loadEvents();
         <label>
           Venue
           <input v-model="eventDraft.venue" maxlength="255" required />
+        </label>
+        <label>
+          Category
+          <select v-model="eventDraft.category">
+            <option v-for="category in categoryOptions" :key="category.value" :value="category.value">
+              {{ category.label }}
+            </option>
+          </select>
         </label>
         <label>
           Poster URL (optional)
@@ -439,7 +449,11 @@ await loadEvents();
         <article v-for="event in visibleEvents" :key="event.id" class="event-list-row">
           <div class="event-list-main">
             <h3>{{ event.title }}</h3>
-            <p>{{ event.venue }} · {{ event.tiers?.length ?? 0 }} ticket tiers</p>
+            <p>
+              {{ event.venue }} ·
+              {{ categoryOptions.find((category) => category.value === (event.category ?? "OTHER"))?.label ?? "Other" }} ·
+              {{ event.tiers?.length ?? 0 }} ticket tiers
+            </p>
             <p v-if="event.status === 'REJECTED' && event.rejectionReason" class="error">
               Review note: {{ event.rejectionReason }}
             </p>
@@ -482,6 +496,14 @@ await loadEvents();
             <label>
               Venue
               <input v-model="draft.venue" maxlength="255" required />
+            </label>
+            <label>
+              Category
+              <select v-model="draft.category">
+                <option v-for="category in categoryOptions" :key="category.value" :value="category.value">
+                  {{ category.label }}
+                </option>
+              </select>
             </label>
             <label>
               Poster URL

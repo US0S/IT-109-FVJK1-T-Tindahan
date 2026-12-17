@@ -36,7 +36,7 @@ public class TicketTierController {
   }
 
   @PostMapping
-  @PreAuthorize("hasAnyRole('ATTENDEE','EVENT_ORGANIZER','SUPER_ADMIN')")
+  @PreAuthorize("hasAnyRole('EVENT_ORGANIZER','SUPER_ADMIN')")
   public TicketTierResponse create(
     @Valid @RequestBody TierRequest request,
     @AuthenticationPrincipal User actor
@@ -51,7 +51,7 @@ public class TicketTierController {
   }
 
   @PatchMapping("/{id}")
-  @PreAuthorize("hasAnyRole('ATTENDEE','EVENT_ORGANIZER','SUPER_ADMIN')")
+  @PreAuthorize("hasAnyRole('EVENT_ORGANIZER','SUPER_ADMIN')")
   public TicketTierResponse update(
     @PathVariable UUID id,
     @RequestBody TierRequest request,
@@ -61,7 +61,7 @@ public class TicketTierController {
   }
 
   @DeleteMapping("/{id}")
-  @PreAuthorize("hasAnyRole('ATTENDEE','EVENT_ORGANIZER','SUPER_ADMIN')")
+  @PreAuthorize("hasAnyRole('EVENT_ORGANIZER','SUPER_ADMIN')")
   public void delete(@PathVariable UUID id, @AuthenticationPrincipal User actor) {
     tiers.delete(id, actor);
   }

@@ -15,12 +15,14 @@ public class AuthDtos {
     ) String username,
     @NotBlank @Pattern(regexp = "^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*$", message = "Invalid email") String email,
     @NotBlank @Pattern(regexp = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)[A-Za-z\\d@$!%*?&#]{8,64}$", message = "Invalid password") String password,
-    @NotNull Role role
+    @NotNull Role role,
+    String captchaToken
   ) {}
 
   public record LoginRequest(
     @NotBlank @Pattern(regexp = "^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*$", message = "Invalid email") String email,
-    @NotBlank @Pattern(regexp = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)[A-Za-z\\d@$!%*?&#]{8,64}$", message = "Invalid password") String password
+    @NotBlank @Pattern(regexp = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)[A-Za-z\\d@$!%*?&#]{8,64}$", message = "Invalid password") String password,
+    String captchaToken
   ) {}
 
   public record GoogleLoginRequest(@NotBlank @Size(max = 8192) String idToken) {}

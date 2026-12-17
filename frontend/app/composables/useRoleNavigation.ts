@@ -69,34 +69,10 @@ export function useRoleNavigation(role: MaybeRefOrGetter<UserRole | null | undef
     }
   });
 
-  const searchPlaceholder = computed(() => {
-    switch (currentRole.value) {
-      case "EVENT_ORGANIZER":
-        return "Search your events";
-      case "SUPER_ADMIN":
-        return "Search events, users, applications";
-      default:
-        return "Search campus events";
-    }
-  });
-
-  const searchRoute = computed(() => {
-    switch (currentRole.value) {
-      case "EVENT_ORGANIZER":
-        return "/organizer/events";
-      case "SUPER_ADMIN":
-        return "/admin/search";
-      default:
-        return "/events";
-    }
-  });
-
   return {
     items,
     homeRoute,
     roleLabel,
-    searchPlaceholder,
-    searchRoute,
     canCreateEvent: computed(() => currentRole.value === "EVENT_ORGANIZER"),
   };
 }

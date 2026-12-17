@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { apiMessage } from "~/composables/useApi";
+import { getCspNonce } from "~/utils/cspNonce";
 
 const props = withDefaults(defineProps<{ redirectTo?: string }>(), {
   redirectTo: "/dashboard",
@@ -26,6 +27,8 @@ function loadGoogleIdentity(): Promise<void> {
     script.src = "https://accounts.google.com/gsi/client";
     script.async = true;
     script.defer = true;
+    const nonce = getCspNonce();
+    if (nonce) script.nonce = nonce;
     script.onload = () => resolve();
     script.onerror = () => reject(new Error("Google sign-in failed to load."));
     document.head.appendChild(script);

@@ -129,7 +129,8 @@ async function decide(event: CampusEvent, decision: "approve" | "reject") {
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="notice" class="notice notice-success" role="status">{{ notice }}</p>
 
-    <section class="metric-grid metric-grid-four" aria-label="Event administration summary">
+    <div class="workspace-stack">
+      <section class="metric-grid metric-grid-four" aria-label="Event administration summary">
       <article class="metric-card">
         <div class="flex items-center justify-between">
           <p class="metric-label">Events in system</p>
@@ -239,7 +240,8 @@ async function decide(event: CampusEvent, decision: "approve" | "reject") {
           <p>Try a different status tab or search term.</p>
         </div>
       </div>
-    </section>
+      </section>
+    </div>
 
     <div v-if="selectedEvent" class="modal-backdrop" @click.self="selectedEvent = null">
       <section

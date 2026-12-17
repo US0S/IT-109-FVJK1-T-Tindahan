@@ -4,14 +4,10 @@ import com.campus.events.model.EmailVerificationToken;
 import com.campus.events.model.User;
 import com.campus.events.repository.EmailVerificationTokenRepository;
 import com.campus.events.repository.UserRepository;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
-import java.util.HexFormat;
 import java.util.Locale;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -65,7 +61,7 @@ public class EmailVerificationService {
 
     EmailVerificationToken token = new EmailVerificationToken();
     token.setUser(user);
-    token.setTokenHash(hash(rawToken));
+    token.setTokenHash(TokenHashes.sha256(rawToken));
     token.setExpiresAt(now.plus(TOKEN_LIFETIME));
     tokens.save(token);
 
@@ -80,7 +76,7 @@ public class EmailVerificationService {
 
   @Transactional
   public void verify(String rawToken) {
-    EmailVerificationToken token = tokens.findByTokenHashAndUsedAtIsNull(hash(rawToken))
+    EmailVerificationToken token = tokens.findByTokenHashAndUsedAtIsNull(TokenHashes.sha256(rawToken))
       .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Verification link is invalid or expired"));
     Instant now = Instant.now();
     if (!token.getExpiresAt().isAfter(now)) {
@@ -105,13 +101,46 @@ public class EmailVerificationService {
     return "If the address belongs to an unverified account, a new link has been sent.";
   }
 
-  private String hash(String token) {
+  public void sendOrganizerApplicationDecision(
+    User user,
+    com.campus.events.model.OrganizerApplicationStatus status,
+    String reviewNotes
+  ) {
+    if (!enabled || from.isBlank()) return;
+    if (user.getEmail() == null || user.getEmail().isBlank()) return;
+    SimpleMailMessage message = new SimpleMailMessage();
+    message.setFrom(from);
+    message.setTo(user.getEmail());
+    message.setSubject("Campus Events organizer application " + status.name().toLowerCase(Locale.ROOT));
+    message.setText("Your organizer application was " + status.name().toLowerCase(Locale.ROOT)
+      + (reviewNotes == null || reviewNotes.isBlank() ? "." : ".\n\nReview notes:\n" + reviewNotes));
+    mailSender.send(message);
+  }
+
+  public void sendPasswordResetLink(String email, String link) {
+    if (!enabled || from.isBlank()) {
+      throw new ResponseStatusException(
+        HttpStatus.SERVICE_UNAVAILABLE,
+        "Password reset email is not configured. Contact the administrator."
+      );
+    }
+    SimpleMailMessage message = new SimpleMailMessage();
+    message.setFrom(from);
+    message.setTo(email);
+    message.setSubject("Your Campus Events password reset link");
+    message.setText(
+      "A Super Admin approved your password reset request.\n\n"
+        + "Set a new password within one hour by opening this link:\n\n"
+        + link
+        + "\n\nIf you did not request this change, contact the campus administrator."
+    );
     try {
-      byte[] digest = MessageDigest.getInstance("SHA-256")
-        .digest(token.getBytes(StandardCharsets.UTF_8));
-      return HexFormat.of().formatHex(digest);
-    } catch (NoSuchAlgorithmException exception) {
-      throw new IllegalStateException("SHA-256 is unavailable", exception);
+      mailSender.send(message);
+    } catch (org.springframework.mail.MailException exception) {
+      throw new ResponseStatusException(
+        HttpStatus.SERVICE_UNAVAILABLE,
+        "The password reset email could not be sent. Please try again later."
+      );
     }
   }
 }

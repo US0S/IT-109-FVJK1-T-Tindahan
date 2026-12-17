@@ -1,6 +1,7 @@
 package com.campus.events.service;
 
 import com.campus.events.dto.PaymentDtos.PaymentResponse;
+import com.campus.events.model.PaymentProviderType;
 import com.campus.events.model.PaymentSession;
 import com.campus.events.model.PaymentSessionStatus;
 import com.campus.events.model.PaymentWebhookEvent;
@@ -24,6 +25,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -42,7 +44,10 @@ public class PaymentService {
   private final TransactionTemplate transactions;
   private final String callbackToken;
   private final String frontendUrl;
+  private final String invoiceDescription;
+  private final TicketEmailService ticketEmails;
 
+  @Autowired
   public PaymentService(
     PaymentSessionRepository sessions,
     PaymentWebhookEventRepository webhookEvents,
@@ -51,7 +56,9 @@ public class PaymentService {
     XenditClient xendit,
     PlatformTransactionManager transactionManager,
     @Value("${xendit.callback-token:}") String callbackToken,
-    @Value("${app.frontend-url:http://127.0.0.1:3000}") String frontendUrl
+    @Value("${app.frontend-url:http://127.0.0.1:3000}") String frontendUrl,
+    @Value("${xendit.invoice.description:Campus event ticket purchase}") String invoiceDescription,
+    TicketEmailService ticketEmails
   ) {
     this.sessions = sessions;
     this.webhookEvents = webhookEvents;
@@ -62,9 +69,33 @@ public class PaymentService {
     this.transactions.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     this.callbackToken = callbackToken;
     this.frontendUrl = frontendUrl.replaceAll("/+$", "");
+    this.invoiceDescription = invoiceDescription;
+    this.ticketEmails = ticketEmails;
   }
 
-  public PaymentResponse checkout(Collection<UUID> requestedIds, String contactName, User actor) {
+  public PaymentService(
+    PaymentSessionRepository sessions,
+    PaymentWebhookEventRepository webhookEvents,
+    TicketOrderRepository orders,
+    TicketTierRepository tiers,
+    XenditClient xendit,
+    PlatformTransactionManager transactionManager,
+    String callbackToken,
+    String frontendUrl
+  ) {
+    this(sessions, webhookEvents, orders, tiers, xendit, transactionManager,
+      callbackToken, frontendUrl, "Campus event ticket purchase", null);
+  }
+
+  public boolean canReturnToFrontend() {
+    return isSafeReturnUrl(frontendUrl);
+  }
+
+  public PaymentResponse checkout(Collection<UUID> requestedIds, User actor) {
+    if (!isSafeReturnUrl(frontendUrl)) {
+      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+        "A public HTTPS or localhost frontend return URL is required");
+    }
     requireAttendee(actor);
     if (!actor.isEmailVerified()) {
       throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Verify your email before checking out");
@@ -77,7 +108,7 @@ public class PaymentService {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Duplicate ticket orders were provided");
     }
 
-    PreparedCheckout prepared = transactions.execute(status -> prepareCheckout(orderIds, actor, contactName));
+    PreparedCheckout prepared = transactions.execute(status -> prepareCheckout(orderIds, actor));
     if (prepared == null) {
       throw new IllegalStateException("Unable to prepare checkout");
     }
@@ -85,19 +116,40 @@ public class PaymentService {
       return prepared.response();
     }
 
-    XenditClient.SessionResponse remote;
+    XenditClient.InvoiceResponse remote;
     try {
-      remote = xendit.createSession(toXenditRequest(prepared));
-      validateRemote(prepared, remote, false);
+      remote = xendit.createInvoice(toXenditInvoiceRequest(prepared));
+      validateRemote(prepared, toSessionResponse(remote), false);
     } catch (ResponseStatusException exception) {
       failSession(prepared.sessionId());
       throw exception;
     }
-    PaymentResponse response = transactions.execute(status -> attachRemoteSession(prepared, remote));
+
+    PaymentResponse response = transactions.execute(status -> attachRemoteInvoice(prepared, remote));
     if (response == null) {
       throw new IllegalStateException("Unable to save Xendit checkout session");
     }
     return response;
+  }
+
+  private boolean isSafeReturnUrl(String value) {
+    if (value == null || value.isBlank()) return false;
+    try {
+      java.net.URI uri = java.net.URI.create(value);
+      if (uri.getRawUserInfo() != null || uri.getHost() == null
+        || uri.getRawQuery() != null || uri.getRawFragment() != null
+        || (uri.getRawPath() != null && !uri.getRawPath().isEmpty() && !"/".equals(uri.getRawPath()))) {
+        return false;
+      }
+      if ("https".equalsIgnoreCase(uri.getScheme())) return true;
+      return "http".equalsIgnoreCase(uri.getScheme())
+        && ("localhost".equalsIgnoreCase(uri.getHost())
+          || "127.0.0.1".equals(uri.getHost())
+          || "::1".equals(uri.getHost())
+          || "[::1]".equals(uri.getHost()));
+    } catch (IllegalArgumentException exception) {
+      return false;
+    }
   }
 
   public PaymentResponse get(String referenceId, User actor) {
@@ -113,16 +165,20 @@ public class PaymentService {
     PaymentSession session = sessions.findByReferenceIdAndUser_Id(referenceId, actor.getId())
       .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Payment session not found"));
     if (session.getExternalSessionId() == null) return current;
-    XenditClient.SessionResponse remote = xendit.getSession(session.getExternalSessionId());
+    XenditClient.SessionResponse remote = getRemoteSession(session);
     PreparedCheckout expected = new PreparedCheckout(
       session.getId(),
       session.getReferenceId(),
       session.getAmountInCentavos(),
       null,
-      List.of(),
+      null,
       null
     );
-    RemoteAmountValidation validation = validateRemote(expected, remote, true);
+    RemoteAmountValidation validation = validateRemote(
+      expected,
+      remote,
+      session.getProviderType() == PaymentProviderType.PAYMENT_SESSION
+    );
     if (validation == RemoteAmountValidation.LEGACY_OVERCHARGE
       && "COMPLETED".equalsIgnoreCase(remote.status())) {
       applyLegacyOverpayment(session.getId(), remote, null);
@@ -139,24 +195,35 @@ public class PaymentService {
     String externalSessionId
   ) {
     verifyCallbackToken(providedCallbackToken);
-    if (!"payment_session.completed".equals(eventType) && !"payment_session.expired".equals(eventType)) {
+    boolean invoiceEvent = "invoice.paid".equals(eventType) || "invoice.expired".equals(eventType);
+    boolean paymentSessionEvent = "payment_session.completed".equals(eventType)
+      || "payment_session.expired".equals(eventType);
+    if (!invoiceEvent && !paymentSessionEvent) {
       return false;
     }
     if (externalSessionId == null || externalSessionId.isBlank()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Webhook is missing a payment session ID");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Webhook is missing the Xendit checkout ID");
     }
     PaymentSession session = sessions.findByExternalSessionId(externalSessionId)
-      .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Payment session not found"));
-    XenditClient.SessionResponse remote = xendit.getSession(externalSessionId);
+      .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Xendit checkout not found"));
+    boolean invoiceSession = session.getProviderType() == PaymentProviderType.INVOICE;
+    if (invoiceSession != invoiceEvent) {
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "Xendit webhook does not match the checkout provider");
+    }
+    XenditClient.SessionResponse remote = getRemoteSession(session);
     PreparedCheckout expected = new PreparedCheckout(
       session.getId(),
       session.getReferenceId(),
       session.getAmountInCentavos(),
       null,
-      List.of(),
+      null,
       null
     );
-    RemoteAmountValidation validation = validateRemote(expected, remote, true);
+    RemoteAmountValidation validation = validateRemote(
+      expected,
+      remote,
+      session.getProviderType() == PaymentProviderType.PAYMENT_SESSION
+    );
     String key = eventId == null || eventId.isBlank()
       ? eventType + ":" + externalSessionId
       : eventId;
@@ -173,7 +240,7 @@ public class PaymentService {
     return true;
   }
 
-  private PreparedCheckout prepareCheckout(Set<UUID> orderIds, User actor, String contactName) {
+  private PreparedCheckout prepareCheckout(Set<UUID> orderIds, User actor) {
     List<TicketOrder> selected = orders.findForCheckoutByIdInForUpdate(orderIds);
     if (selected.size() != orderIds.size()
       || selected.stream().anyMatch(order -> !order.getAttendee().getId().equals(actor.getId()))) {
@@ -212,12 +279,12 @@ public class PaymentService {
           existing.getReferenceId(),
           existing.getAmountInCentavos(),
           existing.getCheckoutUrl(),
-          List.of(),
+          null,
           toResponse(existing)
         );
       }
       if (existing.getStatus() == PaymentSessionStatus.PENDING) {
-        return preparedFromOrders(existing, selected, contactName);
+        return preparedFromOrders(existing, selected);
       }
       selected.forEach(order -> order.setPaymentSession(null));
     }
@@ -230,90 +297,88 @@ public class PaymentService {
     }
     PaymentSession session = new PaymentSession();
     session.setReferenceId(UUID.randomUUID().toString());
+    session.setProviderType(PaymentProviderType.INVOICE);
     session.setAmountInCentavos(amount);
     session.setStatus(PaymentSessionStatus.PENDING);
     session.setUser(actor);
     sessions.saveAndFlush(session);
     selected.forEach(order -> order.setPaymentSession(session));
     orders.saveAll(selected);
-    return preparedFromOrders(session, selected, contactName);
+    return preparedFromOrders(session, selected);
   }
 
   private PreparedCheckout preparedFromOrders(
     PaymentSession session,
-    List<TicketOrder> selected,
-    String contactName
+    List<TicketOrder> selected
   ) {
-    List<XenditClient.Item> items = selected.stream().map(order -> new XenditClient.Item(
-      order.getId().toString(),
-      order.getTier().getEvent().getTitle() + " - " + order.getTier().getName(),
-      "DIGITAL_PRODUCT",
-      "Campus event ticket",
-      BigDecimal.valueOf(order.getTier().getPriceInCentavos(), 2),
-      order.getQuantity(),
-      "PHP"
-    )).toList();
-    User user = selected.get(0).getAttendee();
-    String displayName = contactName == null || contactName.isBlank()
-      ? user.getFullName() == null || user.getFullName().isBlank()
-        ? user.getUsername()
-        : user.getFullName().trim()
-      : contactName.trim();
-    String[] nameParts = displayName.split("\\s+", 2);
     return new PreparedCheckout(
       session.getId(),
       session.getReferenceId(),
       session.getAmountInCentavos(),
       null,
-      items,
-      new XenditClient.Customer(
-        "campus" + session.getReferenceId().replace("-", ""),
-        "INDIVIDUAL",
-        user.getEmail(),
-        new XenditClient.IndividualDetail(
-          nameParts[0],
-          nameParts.length > 1 ? nameParts[1] : "Attendee"
-        )
-      ),
+      selected.get(0).getAttendee().getEmail(),
       null
     );
   }
 
-  private XenditClient.CreateSessionRequest toXenditRequest(PreparedCheckout prepared) {
-    boolean canReturn = frontendUrl.startsWith("https://");
-    if (!canReturn) {
-      logger.warn(
-        "Xendit return URLs are omitted because app.frontend-url is not HTTPS; configure an HTTPS frontend URL to return from hosted checkout"
-      );
-    }
-    return new XenditClient.CreateSessionRequest(
+  private XenditClient.CreateInvoiceRequest toXenditInvoiceRequest(PreparedCheckout prepared) {
+    String successUrl = frontendUrl + "/payment/processing?referenceId=" + prepared.referenceId();
+    String cancelUrl = frontendUrl + "/checkout?payment=cancelled&referenceId=" + prepared.referenceId();
+    return new XenditClient.CreateInvoiceRequest(
       prepared.referenceId(),
-      "PAY",
-      "PAYMENT_LINK",
-      "PHP",
       BigDecimal.valueOf(prepared.amountInCentavos(), 2),
-      "PH",
-      prepared.customer(),
-      prepared.items(),
-      canReturn ? frontendUrl + "/payment/processing?referenceId=" + prepared.referenceId() : null,
-      canReturn ? frontendUrl + "/payment/processing?referenceId=" + prepared.referenceId() : null
+      "PHP",
+      prepared.payerEmail(),
+      invoiceDescription,
+      86_400,
+      successUrl,
+      cancelUrl
     );
   }
 
-  private PaymentResponse attachRemoteSession(
+  private PaymentResponse attachRemoteInvoice(
     PreparedCheckout prepared,
-    XenditClient.SessionResponse remote
+    XenditClient.InvoiceResponse remote
   ) {
     PaymentSession session = sessions.findByIdForUpdate(prepared.sessionId())
       .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Payment session not found"));
     if (session.getStatus() != PaymentSessionStatus.PENDING) {
       throw new ResponseStatusException(HttpStatus.CONFLICT, "Payment session is no longer pending");
     }
-    session.setExternalSessionId(remote.paymentSessionId());
-    session.setCheckoutUrl(remote.paymentLinkUrl());
-    session.setExpiresAt(remote.expiresAt());
+    session.setProviderType(PaymentProviderType.INVOICE);
+    session.setExternalSessionId(remote.id());
+    session.setCheckoutUrl(remote.invoiceUrl());
+    session.setExpiresAt(remote.expiryDate());
     session.setUpdatedAt(Instant.now());
     return toResponse(sessions.save(session));
+  }
+
+  private XenditClient.SessionResponse getRemoteSession(PaymentSession session) {
+    if (session.getProviderType() == PaymentProviderType.INVOICE) {
+      return toSessionResponse(xendit.getInvoice(session.getExternalSessionId()));
+    }
+    return xendit.getSession(session.getExternalSessionId());
+  }
+
+  private XenditClient.SessionResponse toSessionResponse(XenditClient.InvoiceResponse invoice) {
+    String status = invoice.status() == null
+      ? "UNKNOWN"
+      : switch (invoice.status().toUpperCase(java.util.Locale.ROOT)) {
+        case "PAID", "SETTLED" -> "COMPLETED";
+        case "EXPIRED", "VOIDED", "FAILED" -> "EXPIRED";
+        case "PENDING" -> "ACTIVE";
+        default -> "UNKNOWN";
+      };
+    return new XenditClient.SessionResponse(
+      invoice.id(),
+      invoice.invoiceUrl(),
+      invoice.externalId(),
+      invoice.amount(),
+      invoice.currency(),
+      status,
+      invoice.paymentId(),
+      invoice.expiryDate()
+    );
   }
 
   private void failSession(UUID sessionId) {
@@ -374,6 +439,7 @@ public class PaymentService {
             : remote.paymentId());
           order.setPaidAt(paidAt);
         });
+        attachedOrders.forEach(ticketEmails::sendPaidTicketAsync);
         logger.error(
           "Legacy Xendit session used centavos as PHP; refund review is required for reference {}",
           session.getReferenceId()
@@ -446,7 +512,7 @@ public class PaymentService {
   }
 
   private long orderAmount(TicketOrder order) {
-    return Math.multiplyExact((long) order.getTier().getPriceInCentavos(), order.getQuantity());
+    return Math.multiplyExact((long) order.getUnitPriceInCentavos(), order.getQuantity());
   }
 
   private PaymentResponse toResponse(PaymentSession session) {
@@ -485,21 +551,9 @@ public class PaymentService {
     String referenceId,
     long amountInCentavos,
     String existingCheckoutUrl,
-    List<XenditClient.Item> items,
-    XenditClient.Customer customer,
+    String payerEmail,
     PaymentResponse cachedResponse
   ) {
-    private PreparedCheckout(
-      UUID sessionId,
-      String referenceId,
-      long amountInCentavos,
-      String existingCheckoutUrl,
-      List<XenditClient.Item> items,
-      PaymentResponse cachedResponse
-    ) {
-      this(sessionId, referenceId, amountInCentavos, existingCheckoutUrl, items, null, cachedResponse);
-    }
-
     private PaymentResponse response() {
       return cachedResponse;
     }

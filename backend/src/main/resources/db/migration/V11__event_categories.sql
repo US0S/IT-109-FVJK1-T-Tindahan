@@ -1,0 +1,2 @@
+ALTER TABLE campus_events
+    ADD COLUMN category VARCHAR(32) NOT NULL DEFAULT 'OTHER';

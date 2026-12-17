@@ -1,4 +1,5 @@
 import type { UserRole } from "~/types/api";
+import { roleHomeRoute } from "~/composables/useRoleNavigation";
 
 export default defineNuxtRouteMiddleware(async (to) => {
   const auth = useAuth();
@@ -7,6 +8,6 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
   if (!user) return navigateTo("/login");
   if (requiredRoles?.length && !requiredRoles.includes(user.role)) {
-    return navigateTo("/dashboard");
+    return navigateTo(roleHomeRoute(user.role), { replace: true });
   }
 });

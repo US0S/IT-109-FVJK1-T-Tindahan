@@ -23,20 +23,24 @@ public class OrganizerApplicationService {
   private final OrganizerApplicationRepository applications;
   private final UserRepository users;
   private final EmailVerificationService email;
+  private final CaptchaService captcha;
 
   public OrganizerApplicationService(
     OrganizerApplicationRepository applications,
     UserRepository users,
-    EmailVerificationService email
+    EmailVerificationService email,
+    CaptchaService captcha
   ) {
     this.applications = applications;
     this.users = users;
     this.email = email;
+    this.captcha = captcha;
   }
 
   @Transactional
   public ApplicationResponse submit(SubmitRequest request, User actor) {
     requireRole(actor, Role.ATTENDEE);
+    captcha.verify(request.captchaToken());
     User applicant = users.findByIdForUpdate(actor.getId())
       .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Applicant account not found"));
     if (applicant.getRole() != Role.ATTENDEE) {

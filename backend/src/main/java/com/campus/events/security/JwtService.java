@@ -26,6 +26,7 @@ public class JwtService {
       .subject(user.getId().toString())
       .claim("username", user.getUsername())
       .claim("role", user.getRole().name())
+      .claim("tokenVersion", user.getTokenVersion())
       .issuedAt(Date.from(Instant.now()))
       .expiration(Date.from(Instant.now().plusSeconds(7 * 24 * 60 * 60)))
       .signWith(key)

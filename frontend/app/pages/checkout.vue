@@ -5,7 +5,10 @@ import { apiMessage, useApi } from "~/composables/useApi";
 import { usePayment } from "~/composables/usePayment";
 import { formatCentavos } from "~/utils/currency";
 
-definePageMeta({ middleware: "auth" });
+definePageMeta({
+  middleware: ["auth", "role"],
+  requiredRoles: ["ATTENDEE"],
+});
 
 const api = useApi();
 const payment = usePayment();
@@ -13,9 +16,9 @@ const auth = useAuth();
 const route = useRoute();
 const user = await auth.currentUser();
 const requestedOrderId = typeof route.query.orderId === "string" ? route.query.orderId : null;
+const paymentCancelled = computed(() => route.query.payment === "cancelled");
 const orders = ref<TicketOrder[]>([]);
 const selectedIds = ref<string[]>([]);
-const contactName = ref("");
 const error = ref("");
 const loading = ref(true);
 const submitting = ref(false);
@@ -83,13 +86,9 @@ function toggleOrder(orderId: string, checked: boolean) {
 
 async function beginCheckout() {
   error.value = "";
-  if (contactName.value.trim().length < 2) {
-    error.value = "Enter the name to use for your payment.";
-    return;
-  }
   submitting.value = true;
   try {
-    const session = await payment.checkout(selectedIds.value, contactName.value.trim());
+    const session = await payment.checkout(selectedIds.value);
     if (!session.checkoutUrl) {
       throw new Error("The payment provider did not return a checkout link.");
     }
@@ -114,6 +113,9 @@ async function beginCheckout() {
       </NuxtLink>
     </template>
 
+    <p v-if="paymentCancelled" class="notice notice-info" role="status">
+      Payment was not completed. Your reservation is still available; resume the pending checkout or try again below.
+    </p>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="loading" class="loading-state">Loading your unpaid reservations…</p>
     <section v-else-if="user?.role !== 'ATTENDEE'" class="empty-state">
@@ -172,18 +174,7 @@ async function beginCheckout() {
         </div>
         <div class="checkout-contact-fields">
           <label>
-            Full name
-            <input
-              v-model="contactName"
-              name="contactName"
-              autocomplete="name"
-              maxlength="120"
-              placeholder="Name for the payment"
-              required
-            />
-          </label>
-          <label>
-            Contact email
+            Payer email
             <input :value="user?.email ?? ''" type="email" autocomplete="email" readonly />
           </label>
         </div>
@@ -197,7 +188,7 @@ async function beginCheckout() {
         </div>
         <button
           type="button"
-          :disabled="submitting || selectedIds.length === 0 || totalInCentavos <= 0 || contactName.trim().length < 2"
+          :disabled="submitting || selectedIds.length === 0 || totalInCentavos <= 0"
           @click="beginCheckout"
         >
           <CreditCard aria-hidden="true" />

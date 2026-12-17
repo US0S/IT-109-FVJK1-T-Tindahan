@@ -90,6 +90,7 @@ class CampusEventRepositoryTest {
     order.setTier(tier);
     order.setStatus(status);
     order.setQuantity(quantity);
+    order.setUnitPriceInCentavos(tier.getPriceInCentavos());
     return orders.save(order);
   }
 }

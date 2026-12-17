@@ -56,7 +56,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
       }
 
       User user = users.findById(userId).orElse(null);
-      if (user != null && user.isActive()) {
+      Integer tokenVersion = claims.get("tokenVersion", Integer.class);
+      if (user != null
+        && user.isActive()
+        && (tokenVersion == null ? 0 : tokenVersion) == user.getTokenVersion()) {
         var authentication = new UsernamePasswordAuthenticationToken(
           user,
           null,

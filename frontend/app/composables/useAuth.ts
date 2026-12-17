@@ -4,6 +4,7 @@ import { apiStatus, useApi } from "~/composables/useApi";
 interface LoginRequest {
   email: string;
   password: string;
+  captchaToken?: string;
 }
 
 interface RegisterRequest extends LoginRequest {
@@ -75,6 +76,10 @@ export function useAuth() {
 
   async function logout(): Promise<void> {
     await api.request("/api/auth/logout", { method: "POST" });
+    clearLocalSession();
+  }
+
+  function clearLocalSession(): void {
     user.value = null;
     initialized.value = true;
   }
@@ -88,5 +93,6 @@ export function useAuth() {
     verifyEmail,
     resendVerification,
     logout,
+    clearLocalSession,
   };
 }

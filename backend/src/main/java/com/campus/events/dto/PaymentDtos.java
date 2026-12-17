@@ -12,8 +12,7 @@ public final class PaymentDtos {
   private PaymentDtos() {}
 
   public record CheckoutRequest(
-    @NotEmpty @Size(max = 25) List<@NotNull UUID> orderIds,
-    @Size(max = 120) String contactName
+    @NotEmpty @Size(max = 25) List<@NotNull UUID> orderIds
   ) {}
 
   public record PaymentResponse(

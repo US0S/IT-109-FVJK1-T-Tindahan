@@ -28,14 +28,40 @@ public class XenditWebhookController {
   ) {
     String eventType = stringValue(body.get("event"));
     String eventId = stringValue(body.get("id"));
-    Object data = body.get("data");
-    String sessionId = data instanceof Map<?, ?> dataMap
-      ? stringValue(dataMap.get("payment_session_id"))
-      : stringValue(body.get("payment_session_id"));
-    if (eventType == null || eventType.isBlank()) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Webhook event is missing");
+    boolean flatInvoiceCallback = eventType == null || eventType.isBlank();
+    if (flatInvoiceCallback) {
+      String status = stringValue(body.get("status"));
+      eventType = switch (status == null ? "" : status.toUpperCase(java.util.Locale.ROOT)) {
+        case "PAID", "SETTLED" -> "invoice.paid";
+        case "EXPIRED", "VOIDED" -> "invoice.expired";
+        default -> throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST,
+          "Xendit invoice callback status is missing or unsupported"
+        );
+      };
+      eventId = null;
     }
-    boolean processed = payments.processWebhook(callbackToken, eventType, eventId, sessionId);
+    boolean invoiceEvent = eventType.startsWith("invoice.");
+    Object data = body.get("data");
+    String externalCheckoutId = null;
+    if (data instanceof Map<?, ?> dataMap) {
+      externalCheckoutId = stringValue(
+        invoiceEvent ? dataMap.get("id") : dataMap.get("payment_session_id")
+      );
+      if (invoiceEvent && externalCheckoutId == null) {
+        externalCheckoutId = stringValue(dataMap.get("invoice_id"));
+      }
+    } else if (flatInvoiceCallback) {
+      externalCheckoutId = stringValue(body.get("id"));
+    } else if (!invoiceEvent) {
+      externalCheckoutId = stringValue(body.get("payment_session_id"));
+    }
+    boolean processed = payments.processWebhook(
+      callbackToken,
+      eventType,
+      eventId,
+      externalCheckoutId
+    );
     return Map.of("received", true, "processed", processed);
   }
 

@@ -41,6 +41,10 @@ public class User {
   private boolean active = true;
   @Column(nullable = false)
   private boolean emailVerified = true;
+  @Column(nullable = false)
+  private boolean hasLocalPassword = true;
+  @Column(nullable = false)
+  private int tokenVersion = 0;
 
   @Column(updatable = false)
   private Instant createdAt = Instant.now();
@@ -62,6 +66,28 @@ public class User {
   public void setActive(boolean active) { this.active = active; }
   public boolean isEmailVerified() { return emailVerified; }
   public void setEmailVerified(boolean emailVerified) { this.emailVerified = emailVerified; }
+  public boolean hasLocalPassword() { return hasLocalPassword; }
+  public void setHasLocalPassword(boolean hasLocalPassword) { this.hasLocalPassword = hasLocalPassword; }
+  public int getTokenVersion() { return tokenVersion; }
+  public void setTokenVersion(int tokenVersion) { this.tokenVersion = tokenVersion; }
+  public String getMobileNumber() { return mobileNumber; }
+  public void setMobileNumber(String mobileNumber) { this.mobileNumber = mobileNumber; }
+  public String getRegionCode() { return regionCode; }
+  public void setRegionCode(String regionCode) { this.regionCode = regionCode; }
+  public String getRegionName() { return regionName; }
+  public void setRegionName(String regionName) { this.regionName = regionName; }
+  public String getProvinceCode() { return provinceCode; }
+  public void setProvinceCode(String provinceCode) { this.provinceCode = provinceCode; }
+  public String getProvinceName() { return provinceName; }
+  public void setProvinceName(String provinceName) { this.provinceName = provinceName; }
+  public String getCityCode() { return cityCode; }
+  public void setCityCode(String cityCode) { this.cityCode = cityCode; }
+  public String getCityName() { return cityName; }
+  public void setCityName(String cityName) { this.cityName = cityName; }
+  public String getBarangayCode() { return barangayCode; }
+  public void setBarangayCode(String barangayCode) { this.barangayCode = barangayCode; }
+  public String getBarangayName() { return barangayName; }
+  public void setBarangayName(String barangayName) { this.barangayName = barangayName; }
   public Instant getCreatedAt() { return createdAt; }
   public Instant getUpdatedAt() { return updatedAt; }
   public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }

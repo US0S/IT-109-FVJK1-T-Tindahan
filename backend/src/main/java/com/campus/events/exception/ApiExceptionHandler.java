@@ -51,7 +51,11 @@ public class ApiExceptionHandler {
 
   @ExceptionHandler(DataIntegrityViolationException.class)
   ResponseEntity<ApiError> handleConflict(HttpServletRequest request) {
-    return response(HttpStatus.CONFLICT, "The request conflicts with existing data", request, Map.of());
+    String message = "/api/ticket-orders".equals(request.getRequestURI())
+      && "POST".equalsIgnoreCase(request.getMethod())
+        ? "Ticket availability changed while creating this reservation. Refresh the event and try again."
+        : "The request conflicts with existing data";
+    return response(HttpStatus.CONFLICT, message, request, Map.of());
   }
 
   private ResponseEntity<ApiError> response(

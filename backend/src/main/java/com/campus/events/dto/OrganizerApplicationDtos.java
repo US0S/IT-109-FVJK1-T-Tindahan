@@ -17,7 +17,8 @@ public final class OrganizerApplicationDtos {
     @NotBlank @Size(max = 120) String positionTitle,
     @NotBlank @Size(max = 100) String studentOrEmployeeId,
     @NotBlank @Size(max = 2048) String proofDocumentUrl,
-    @NotBlank @Size(max = 4000) String justification
+    @NotBlank @Size(max = 4000) String justification,
+    @Size(max = 4096) String captchaToken
   ) {}
 
   public record ReviewRequest(@Size(max = 2000) String reviewNotes) {}

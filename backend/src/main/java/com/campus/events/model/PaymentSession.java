@@ -37,6 +37,10 @@ public class PaymentSession {
   @Column(nullable = false)
   private PaymentSessionStatus status = PaymentSessionStatus.PENDING;
 
+  @Enumerated(EnumType.STRING)
+  @Column(name = "provider_type", nullable = false)
+  private PaymentProviderType providerType = PaymentProviderType.PAYMENT_SESSION;
+
   @ManyToOne(fetch = FetchType.LAZY)
   @JoinColumn(name = "user_id", nullable = false)
   private User user;
@@ -61,6 +65,8 @@ public class PaymentSession {
   public void setAmountInCentavos(long amountInCentavos) { this.amountInCentavos = amountInCentavos; }
   public PaymentSessionStatus getStatus() { return status; }
   public void setStatus(PaymentSessionStatus status) { this.status = status; }
+  public PaymentProviderType getProviderType() { return providerType; }
+  public void setProviderType(PaymentProviderType providerType) { this.providerType = providerType; }
   public User getUser() { return user; }
   public void setUser(User user) { this.user = user; }
   public Instant getExpiresAt() { return expiresAt; }

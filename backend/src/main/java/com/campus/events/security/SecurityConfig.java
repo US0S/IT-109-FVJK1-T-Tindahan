@@ -41,6 +41,9 @@ public class SecurityConfig {
           "/api/auth/google",
           "/api/auth/verify-email",
           "/api/auth/resend-verification",
+          "/api/auth/forgot-password",
+          "/api/auth/reset-password",
+          "/api/auth/reset-password/validate",
           "/api/webhooks/xendit"
         ).permitAll()
         .requestMatchers(HttpMethod.GET, "/api/campus-events/published", "/api/ticket-tiers").permitAll()

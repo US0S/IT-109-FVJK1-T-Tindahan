@@ -2,12 +2,16 @@ package com.campus.events;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.campus.events.model.EventStatus;
 import com.campus.events.model.Role;
 import com.campus.events.repository.CampusEventRepository;
+import com.campus.events.repository.PasswordResetRequestRepository;
 import com.campus.events.repository.TicketOrderRepository;
 import com.campus.events.repository.UserRepository;
+import com.campus.events.service.CampusEventService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.DefaultApplicationArguments;
@@ -39,27 +43,53 @@ class DataInitializerTest {
   @Autowired
   private TicketOrderRepository orders;
 
+  @Autowired
+  private PasswordResetRequestRepository passwordResetRequests;
+
+  @Autowired
+  private CampusEventService eventService;
+
   @Test
   void seedsUsefulOwnedEventsForEveryOrganizerAndRemainsIdempotent() throws Exception {
     assertEquals(9, users.count());
+    assertEquals(2, passwordResetRequests.count());
     assertTrue(events.findByTitle("University Intramurals 2026").isPresent());
 
-    for (String username : new String[] {"event_organizer", "organizer_usg", "organizer_lco"}) {
+    for (String username : new String[] {
+      "event_organizer",
+      "event_organizer_2",
+      "event_organizer_3"
+    }) {
       var organizer = users.findByUsername(username).orElseThrow();
       assertEquals(Role.EVENT_ORGANIZER, organizer.getRole());
       assertFalse(events.findByOrganizer_Id(organizer.getId()).isEmpty(), username + " must own events");
-      assertFalse(
-        orders.findByTier_Event_Organizer_Id(organizer.getId()).isEmpty(),
-        username + " must have sample ticket activity"
-      );
     }
 
     long eventCount = events.count();
     long orderCount = orders.count();
+    long resetRequestCount = passwordResetRequests.count();
     initializer.run(new DefaultApplicationArguments(new String[0]));
 
     assertEquals(eventCount, events.count());
     assertEquals(orderCount, orders.count());
-    assertTrue(orders.findByTicketUuid(java.util.UUID.fromString("1a9d05fa-6f55-4bb1-b21e-12ca02f04a01")).isPresent());
+    assertEquals(resetRequestCount, passwordResetRequests.count());
+  }
+
+  @Test
+  void rejectionNotesAreReturnedAndClearedWhenAnEventIsApproved() {
+    var event = events.findByTitle("University Intramurals 2026").orElseThrow();
+
+    var rejected = eventService.setStatus(
+      event.getId(),
+      EventStatus.REJECTED,
+      "Please update the event schedule."
+    );
+    assertEquals("Please update the event schedule.", rejected.rejectionReason());
+    assertEquals("Please update the event schedule.",
+      events.findById(event.getId()).orElseThrow().getRejectionReason());
+
+    var approved = eventService.setStatus(event.getId(), EventStatus.PUBLISHED, null);
+    assertNull(approved.rejectionReason());
+    assertNull(events.findById(event.getId()).orElseThrow().getRejectionReason());
   }
 }

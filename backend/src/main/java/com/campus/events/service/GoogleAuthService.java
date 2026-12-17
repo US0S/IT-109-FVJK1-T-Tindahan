@@ -89,11 +89,33 @@ public class GoogleAuthService {
     return users.save(user);
   }
 
+  public User verifyExistingIdentity(String rawIdToken) {
+    if (verifier == null) {
+      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Google sign-in is not configured");
+    }
+    final GoogleIdToken verifiedToken;
+    try {
+      verifiedToken = verifier.verify(rawIdToken);
+    } catch (GeneralSecurityException | IOException exception) {
+      throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Google ID token is invalid");
+    }
+    if (verifiedToken == null) {
+      throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Google ID token is invalid");
+    }
+    String email = verifiedToken.getPayload().getEmail();
+    if (email == null || email.isBlank()) {
+      throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Google account could not be verified");
+    }
+    return users.findByEmail(email.trim().toLowerCase(Locale.ROOT))
+      .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Google account does not match this user"));
+  }
+
   private User createGoogleUser(String email, Object googleName) {
     User user = new User();
     user.setEmail(email);
     user.setUsername(uniqueUsername(email));
     user.setPassword(passwordEncoder.encode(UUID.randomUUID().toString()));
+    user.setHasLocalPassword(false);
     user.setRole(Role.ATTENDEE);
     user.setEmailVerified(true);
     if (googleName instanceof String name && !name.isBlank()) {

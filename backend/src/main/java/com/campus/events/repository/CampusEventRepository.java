@@ -11,6 +11,7 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
 public interface CampusEventRepository extends JpaRepository<CampusEvent, UUID> {
+  Optional<CampusEvent> findByTitle(String title);
   @EntityGraph(attributePaths = "organizer")
   List<CampusEvent> findByStatusOrderByStartAtAsc(EventStatus status);
 
@@ -33,7 +34,7 @@ public interface CampusEventRepository extends JpaRepository<CampusEvent, UUID> 
       e.organizer.id as organizerId,
       coalesce(sum(case when o.status = com.campus.events.model.TicketStatus.PAID
           or o.status = com.campus.events.model.TicketStatus.USED
-        then (cast(o.quantity as long) * t.priceInCentavos) else 0 end), 0L) as revenueInCentavos
+        then (cast(o.quantity as long) * o.unitPriceInCentavos) else 0 end), 0L) as revenueInCentavos
     from CampusEvent e
     left join TicketTier t on t.event = e
     left join TicketOrder o on o.tier = t

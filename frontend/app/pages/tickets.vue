@@ -1,30 +1,54 @@
 <script setup lang="ts">
-import { Calendar, Ticket } from "@lucide/vue";
+import {
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Mail,
+  QrCode,
+  Ticket,
+  X,
+} from "@lucide/vue";
+import QrcodeVue from "qrcode.vue";
 import type { TicketOrder } from "~/types/api";
 import { apiMessage, useApi } from "~/composables/useApi";
 import { formatCentavos } from "~/utils/currency";
 
-definePageMeta({ middleware: "auth" });
+definePageMeta({
+  middleware: ["auth", "role"],
+  requiredRoles: ["ATTENDEE"],
+  breadcrumb: ["Account", "My tickets"],
+});
 
 const api = useApi();
-const auth = useAuth();
-const user = await auth.currentUser();
 const orders = ref<TicketOrder[]>([]);
 const error = ref("");
+const notice = ref("");
 const loading = ref(true);
+const page = ref(1);
+const pageSize = 12;
+const selectedTicket = ref<TicketOrder | null>(null);
+const resendingOrderId = ref<string | null>(null);
 
-try {
-  orders.value = await api.request<TicketOrder[]>("/api/ticket-orders");
-} catch (caught) {
-  error.value = apiMessage(caught, "Unable to load ticket orders.");
-} finally {
-  loading.value = false;
+async function loadOrders() {
+  error.value = "";
+  try {
+    orders.value = await api.request<TicketOrder[]>("/api/ticket-orders");
+  } catch (caught) {
+    error.value = apiMessage(caught, "Unable to load ticket orders.");
+  } finally {
+    loading.value = false;
+  }
 }
 
-const pageDescription = computed(() =>
-  user?.role === "ATTENDEE"
-    ? "Your event bookings and ticket references, all in one place."
-    : "Ticket orders for events you manage.",
+await loadOrders();
+
+const pageCount = computed(() => Math.max(1, Math.ceil(orders.value.length / pageSize)));
+const pageOrders = computed(() =>
+  orders.value.slice((page.value - 1) * pageSize, page.value * pageSize),
+);
+const unpaidCount = computed(() =>
+  orders.value.filter((order) => order.status === "UNPAID" && !order.pendingCheckout).length,
 );
 
 function statusClass(status: TicketOrder["status"]) {
@@ -38,23 +62,51 @@ function formatDate(value: string) {
     year: "numeric",
   });
 }
-const unpaidCount = computed(() =>
-  orders.value.filter((order) => order.status === "UNPAID" && !order.pendingCheckout).length,
-);
+
+function isPaid(order: TicketOrder) {
+  return order.status === "PAID" || order.status === "USED";
+}
+
+async function copyTicketCode(order: TicketOrder) {
+  error.value = "";
+  notice.value = "";
+  if (!navigator.clipboard?.writeText) {
+    error.value = "Copying is not available in this browser. Select and copy the ticket code manually.";
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(order.ticketUuid);
+    notice.value = "Ticket code copied.";
+  } catch (caught) {
+    error.value = apiMessage(caught, "Unable to copy the ticket code. Select and copy it manually.");
+  }
+}
+
+async function resendTicketEmail(order: TicketOrder) {
+  error.value = "";
+  notice.value = "";
+  resendingOrderId.value = order.id;
+  try {
+    await api.request(`/api/ticket-orders/${order.id}/resend-ticket-email`, {
+      method: "POST",
+    });
+    notice.value = "Ticket email sent again.";
+  } catch (caught) {
+    error.value = apiMessage(caught, "Unable to resend the ticket email.");
+  } finally {
+    resendingOrderId.value = null;
+  }
+}
 </script>
 
 <template>
   <WorkspaceShell
-    title="Tickets"
+    title="My tickets"
     eyebrow="Your activity"
-    :description="pageDescription"
+    description="Keep your event bookings, ticket codes, and payment details close."
   >
     <template #actions>
-      <NuxtLink
-        v-if="user?.role === 'ATTENDEE' && unpaidCount > 0"
-        class="button"
-        to="/checkout"
-      >
+      <NuxtLink v-if="unpaidCount > 0" class="button" to="/checkout">
         <Ticket aria-hidden="true" />
         Checkout {{ unpaidCount }} unpaid
       </NuxtLink>
@@ -69,10 +121,11 @@ const unpaidCount = computed(() =>
     </template>
 
     <p v-if="error" class="error" role="alert">{{ error }}</p>
-    <p v-else-if="loading" class="loading-state">Loading your ticket orders…</p>
+    <p v-if="notice" class="notice notice-success" role="status">{{ notice }}</p>
+    <p v-if="loading" class="loading-state">Loading your ticket orders…</p>
 
     <section v-else-if="orders.length" class="ticket-grid">
-      <article v-for="order in orders" :key="order.id" class="ticket-card">
+      <article v-for="order in pageOrders" :key="order.id" class="ticket-card">
         <div class="ticket-card-top">
           <div>
             <p class="workspace-eyebrow">{{ order.tier.event.title }}</p>
@@ -84,29 +137,23 @@ const unpaidCount = computed(() =>
         </div>
 
         <div class="ticket-details">
-          <span>
-            <strong>Quantity</strong>
-            {{ order.quantity }}
-          </span>
+          <span><strong>Quantity</strong>{{ order.quantity }}</span>
           <span>
             <strong>Order total</strong>
             {{ formatCentavos(order.tier.priceInCentavos * order.quantity) }}
           </span>
           <span>
-            <strong>{{ order.status === "UNPAID" ? "Ordered" : "Purchased" }}</strong>
+            <strong>{{ isPaid(order) ? "Purchased" : "Ordered" }}</strong>
             {{ formatDate(order.createdAt) }}
-          </span>
-          <span v-if="user?.role !== 'ATTENDEE'">
-            <strong>Attendee</strong>
-            {{ order.attendee.username }}
           </span>
         </div>
 
         <p class="ticket-code">
-          {{ order.status === "UNPAID" ? "Order reference" : "Ticket code" }}:
+          {{ isPaid(order) ? "Ticket code" : "Order reference" }}:
           {{ order.ticketUuid }}
         </p>
-        <div v-if="user?.role === 'ATTENDEE' && order.status === 'UNPAID'" class="ticket-card-actions">
+
+        <div v-if="order.status === 'UNPAID'" class="ticket-card-actions">
           <NuxtLink
             v-if="!order.pendingCheckout"
             class="button button-secondary"
@@ -127,10 +174,37 @@ const unpaidCount = computed(() =>
             Resume payment
           </NuxtLink>
         </div>
+        <div v-else-if="isPaid(order)" class="ticket-card-actions">
+          <button
+            class="button button-secondary"
+            type="button"
+            @click="selectedTicket = order"
+          >
+            <QrCode aria-hidden="true" />
+            Preview QR
+          </button>
+          <button
+            class="button button-secondary"
+            type="button"
+            @click="copyTicketCode(order)"
+          >
+            <Copy aria-hidden="true" />
+            Copy code
+          </button>
+          <button
+            class="button button-secondary"
+            type="button"
+            :disabled="resendingOrderId === order.id"
+            @click="resendTicketEmail(order)"
+          >
+            <Mail aria-hidden="true" />
+            {{ resendingOrderId === order.id ? "Sending…" : "Resend email" }}
+          </button>
+        </div>
       </article>
     </section>
 
-    <section v-else class="empty-state">
+    <section v-else-if="!loading" class="empty-state">
       <div>
         <Ticket aria-hidden="true" />
         <h2>No ticket orders yet</h2>
@@ -141,5 +215,70 @@ const unpaidCount = computed(() =>
         <NuxtLink class="button" to="/events">Explore events</NuxtLink>
       </div>
     </section>
+
+    <nav
+      v-if="!loading && orders.length > pageSize"
+      class="pagination-controls"
+      aria-label="Ticket pages"
+    >
+      <button
+        class="button button-secondary"
+        type="button"
+        :disabled="page === 1"
+        @click="page -= 1"
+      >
+        <ChevronLeft aria-hidden="true" />
+        Previous
+      </button>
+      <span>Page {{ page }} of {{ pageCount }}</span>
+      <button
+        class="button button-secondary"
+        type="button"
+        :disabled="page >= pageCount"
+        @click="page += 1"
+      >
+        Next
+        <ChevronRight aria-hidden="true" />
+      </button>
+    </nav>
+
+    <div
+      v-if="selectedTicket"
+      class="ticket-qr-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="ticket-qr-title"
+      @click.self="selectedTicket = null"
+    >
+      <section class="ticket-qr-dialog">
+        <header class="ticket-qr-header">
+          <div>
+            <p class="workspace-eyebrow">Admit ticket</p>
+            <h2 id="ticket-qr-title">{{ selectedTicket.tier.event.title }}</h2>
+          </div>
+          <button
+            class="icon-button"
+            type="button"
+            aria-label="Close QR preview"
+            @click="selectedTicket = null"
+          >
+            <X aria-hidden="true" />
+          </button>
+        </header>
+        <QrcodeVue
+          class="ticket-qr-code"
+          :value="selectedTicket.ticketUuid"
+          :size="240"
+          level="M"
+          render-as="svg"
+          aria-label="Ticket QR code"
+        />
+        <p class="ticket-qr-uuid">{{ selectedTicket.ticketUuid }}</p>
+        <p>Show this code to event staff at check-in.</p>
+        <button class="button button-secondary" type="button" @click="selectedTicket = null">
+          Close
+        </button>
+      </section>
+    </div>
   </WorkspaceShell>
 </template>

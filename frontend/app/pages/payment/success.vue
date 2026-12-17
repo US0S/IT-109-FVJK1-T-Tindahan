@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { CircleCheck, Ticket } from "@lucide/vue";
 
-definePageMeta({ middleware: "auth" });
+definePageMeta({
+  middleware: ["auth", "role"],
+  requiredRoles: ["ATTENDEE"],
+});
 
 const route = useRoute();
 const referenceId = typeof route.query.referenceId === "string" ? route.query.referenceId : "";
