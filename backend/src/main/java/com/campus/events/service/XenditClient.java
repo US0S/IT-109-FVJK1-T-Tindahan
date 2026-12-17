@@ -83,6 +83,49 @@ public class XenditClient {
     }
   }
 
+  public InvoiceResponse createInvoice(CreateInvoiceRequest request) {
+    requireConfigured();
+    try {
+      InvoiceResponse response = restClient.post()
+        .uri("/v2/invoices")
+        .header("Idempotency-Key", request.externalId())
+        .headers(headers -> headers.setBasicAuth(secretKey, ""))
+        .contentType(MediaType.APPLICATION_JSON)
+        .body(request)
+        .retrieve()
+        .body(InvoiceResponse.class);
+      if (response == null || response.id() == null || response.invoiceUrl() == null) {
+        throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Xendit returned an incomplete invoice");
+      }
+      return response;
+    } catch (RestClientResponseException exception) {
+      logger.warn("Xendit invoice creation failed with HTTP status {}", exception.getStatusCode());
+      throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Xendit could not create an invoice");
+    } catch (RestClientException exception) {
+      logger.warn("Xendit invoice creation failed: {}", exception.getClass().getSimpleName());
+      throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Xendit checkout is temporarily unavailable");
+    }
+  }
+
+  public InvoiceResponse getInvoice(String invoiceId) {
+    requireConfigured();
+    try {
+      InvoiceResponse response = restClient.get()
+        .uri("/v2/invoices/{invoiceId}", invoiceId)
+        .headers(headers -> headers.setBasicAuth(secretKey, ""))
+        .retrieve()
+        .body(InvoiceResponse.class);
+      if (response == null) throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Xendit returned an empty invoice");
+      return response;
+    } catch (RestClientResponseException exception) {
+      logger.warn("Xendit invoice lookup failed with HTTP status {}", exception.getStatusCode());
+      throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Xendit invoice lookup failed");
+    } catch (RestClientException exception) {
+      logger.warn("Xendit invoice lookup failed: {}", exception.getClass().getSimpleName());
+      throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Xendit payment status is temporarily unavailable");
+    }
+  }
+
   private void requireConfigured() {
     if (secretKey.isBlank()) {
       throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Xendit sandbox is not configured");
@@ -123,6 +166,29 @@ public class XenditClient {
     @JsonProperty("net_unit_amount") BigDecimal netUnitAmount,
     long quantity,
     String currency
+  ) {}
+
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  public record CreateInvoiceRequest(
+    @JsonProperty("external_id") String externalId,
+    BigDecimal amount,
+    String currency,
+    @JsonProperty("payer_email") String payerEmail,
+    String description,
+    @JsonProperty("invoice_duration") long invoiceDuration,
+    @JsonProperty("success_redirect_url") String successRedirectUrl,
+    @JsonProperty("failure_redirect_url") String failureRedirectUrl
+  ) {}
+
+  public record InvoiceResponse(
+    String id,
+    @JsonProperty("invoice_url") String invoiceUrl,
+    @JsonProperty("external_id") String externalId,
+    BigDecimal amount,
+    String currency,
+    String status,
+    @JsonProperty("payment_id") String paymentId,
+    @JsonProperty("expiry_date") java.time.Instant expiryDate
   ) {}
 
   public record SessionResponse(

@@ -10,6 +10,6 @@ export default defineNuxtRouteMiddleware(async (to) => {
     return navigateTo({ path: "/login", query: { redirect: to.fullPath } });
   }
   if (!requiredRoles.includes(user.role)) {
-    return navigateTo(roleHomeRoute(user.role));
+    return navigateTo(roleHomeRoute(user.role), { replace: true });
   }
 });

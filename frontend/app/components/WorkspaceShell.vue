@@ -1,15 +1,12 @@
 <script setup lang="ts">
 import {
-  Calendar,
-  LayoutDashboard,
   LogOut,
-  ReceiptText,
-  ScanLine,
-  ShieldCheck,
-  Ticket,
+  Plus,
+  UserRound,
 } from "@lucide/vue";
+import { useRoleNavigation } from "~/composables/useRoleNavigation";
 
-defineProps<{
+const props = defineProps<{
   title: string;
   description: string;
   eyebrow?: string;
@@ -18,27 +15,24 @@ defineProps<{
 const auth = useAuth();
 const route = useRoute();
 const user = computed(() => auth.user.value);
-const roleLabel = computed(() => {
-  if (user.value?.role === "SUPER_ADMIN") return "Administrator";
-  if (user.value?.role === "EVENT_ORGANIZER") return "Event organizer";
-  return "Attendee";
+const navigation = useRoleNavigation(computed(() => user.value?.role));
+const activeNavigationPath = computed(() =>
+  navigation.items.value
+    .filter((item) => route.path === item.to || route.path.startsWith(`${item.to}/`))
+    .sort((left, right) => right.to.length - left.to.length)[0]?.to,
+);
+const breadcrumbs = computed(() => {
+  const value = route.meta.breadcrumb;
+  return Array.isArray(value) ? value.map(String) : ["Workspace", props.title];
 });
-const navItems = computed(() => {
-  const items = [
-    { label: "Overview", to: "/dashboard", icon: LayoutDashboard },
-    { label: "Events", to: "/events", icon: Calendar },
-    { label: "Tickets", to: "/tickets", icon: Ticket },
-    { label: "Transactions", to: "/transactions", icon: ReceiptText },
-  ];
-
-  if (user.value?.role === "EVENT_ORGANIZER") {
-    items.push({ label: "Organizer tools", to: "/organizer", icon: ScanLine });
-  }
-  if (user.value?.role === "SUPER_ADMIN") {
-    items.push({ label: "Administration", to: "/admin", icon: ShieldCheck });
-  }
-  return items;
-});
+const createEventOpen = computed(
+  () => route.path === "/organizer/events" && route.query.create === "1",
+);
+const createEventTarget = computed(() =>
+  createEventOpen.value
+    ? { path: "/organizer/events" }
+    : { path: "/organizer/events", query: { create: "1" } },
+);
 
 async function logout() {
   await auth.logout();
@@ -48,8 +42,12 @@ async function logout() {
 
 <template>
   <div class="workspace-shell">
-    <header class="workspace-header">
-      <NuxtLink class="workspace-brand" to="/dashboard" aria-label="Campus Events home">
+    <aside class="workspace-sidebar" aria-label="Workspace sidebar">
+      <NuxtLink
+        class="workspace-brand"
+        :to="navigation.homeRoute.value"
+        aria-label="Campus Events home"
+      >
         <span class="workspace-brand-mark">
           <img class="workspace-logo-image" src="/campus-events-logo.jpg" alt="" />
         </span>
@@ -58,39 +56,57 @@ async function logout() {
 
       <nav class="workspace-nav" aria-label="Main navigation">
         <NuxtLink
-          v-for="item in navItems"
+          v-for="item in navigation.items.value"
           :key="item.to"
           :to="item.to"
           class="workspace-nav-link"
-          :class="{ 'is-active': route.path === item.to }"
-          :aria-current="route.path === item.to ? 'page' : undefined"
+          :class="{ 'is-active': activeNavigationPath === item.to }"
+          :aria-current="activeNavigationPath === item.to ? 'page' : undefined"
         >
           <component :is="item.icon" aria-hidden="true" />
           <span>{{ item.label }}</span>
         </NuxtLink>
       </nav>
 
-      <div class="workspace-header-actions">
-        <div class="workspace-profile">
+      <div class="workspace-sidebar-footer">
+        <NuxtLink class="workspace-profile" to="/profile">
           <span class="workspace-avatar">
             {{ user?.username?.slice(0, 1).toUpperCase() || "U" }}
           </span>
           <span class="workspace-profile-copy">
             <strong>{{ user?.username || "Campus member" }}</strong>
-            <small>{{ roleLabel }}</small>
+            <small>{{ navigation.roleLabel.value }}</small>
           </span>
-        </div>
+          <UserRound class="workspace-profile-icon" aria-hidden="true" />
+        </NuxtLink>
         <button class="workspace-logout" type="button" @click="logout">
           <LogOut aria-hidden="true" />
           <span>Sign out</span>
         </button>
       </div>
-    </header>
+    </aside>
 
     <div class="workspace-main">
       <header class="workspace-topbar">
-        <p><span>Campus Events</span><b>/</b>{{ title }}</p>
-        <slot name="top-actions" />
+        <nav class="workspace-breadcrumbs" aria-label="Breadcrumb">
+          <template v-for="(part, index) in breadcrumbs" :key="`${part}-${index}`">
+            <span v-if="index" aria-hidden="true">/</span>
+            <strong :aria-current="index === breadcrumbs.length - 1 ? 'page' : undefined">
+              {{ part }}
+            </strong>
+          </template>
+        </nav>
+
+        <div class="workspace-topbar-actions">
+          <NuxtLink
+            v-if="navigation.canCreateEvent.value"
+            class="button workspace-create-event"
+            :to="createEventTarget"
+          >
+            <Plus aria-hidden="true" />
+            {{ createEventOpen ? "Close form" : "Create event" }}
+          </NuxtLink>
+        </div>
       </header>
 
       <main class="workspace-content">

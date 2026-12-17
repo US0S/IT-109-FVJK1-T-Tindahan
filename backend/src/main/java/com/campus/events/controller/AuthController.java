@@ -4,6 +4,7 @@ import com.campus.events.dto.AuthDtos;
 import com.campus.events.model.User;
 import com.campus.events.service.AuthService;
 import com.campus.events.service.EmailVerificationService;
+import com.campus.events.service.PasswordResetService;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import java.time.Duration;
@@ -21,15 +22,18 @@ import org.springframework.web.server.ResponseStatusException;
 public class AuthController {
   private final AuthService auth;
   private final EmailVerificationService emailVerification;
+  private final PasswordResetService passwordResets;
   private final boolean secureCookie;
 
   public AuthController(
     AuthService auth,
     EmailVerificationService emailVerification,
+    PasswordResetService passwordResets,
     @Value("${app.auth.cookie.secure:false}") boolean secureCookie
   ) {
     this.auth = auth;
     this.emailVerification = emailVerification;
+    this.passwordResets = passwordResets;
     this.secureCookie = secureCookie;
   }
 
@@ -61,6 +65,27 @@ public class AuthController {
     @Valid @RequestBody AuthDtos.ResendVerificationRequest request
   ) {
     return java.util.Map.of("message", emailVerification.resend(request.email()));
+  }
+
+  @PostMapping("/forgot-password")
+  public com.campus.events.dto.PasswordResetDtos.RequestResponse requestPasswordReset(
+    @Valid @RequestBody com.campus.events.dto.PasswordResetDtos.Request request
+  ) {
+    return passwordResets.request(request);
+  }
+
+  @GetMapping("/reset-password/validate")
+  public com.campus.events.dto.PasswordResetDtos.TokenValidation validatePasswordReset(
+    @RequestParam String token
+  ) {
+    return passwordResets.validateToken(token);
+  }
+
+  @PostMapping("/reset-password")
+  public com.campus.events.dto.PasswordResetDtos.RequestResponse resetPassword(
+    @Valid @RequestBody com.campus.events.dto.PasswordResetDtos.Reset request
+  ) {
+    return passwordResets.reset(request);
   }
 
   @PostMapping("/login")

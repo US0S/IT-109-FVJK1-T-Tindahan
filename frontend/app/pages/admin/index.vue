@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { BadgeCheck, CalendarDays, CircleDollarSign, ClipboardList, UsersRound } from "@lucide/vue";
-import type { CampusEvent, OrganizationType, SalesReport } from "~/types/api";
+import type {
+  CampusEvent,
+  OrganizationType,
+  PasswordResetQueuePage,
+  SalesReport,
+} from "~/types/api";
 import { apiMessage, useApi } from "~/composables/useApi";
 import { formatCentavos } from "~/utils/currency";
 
@@ -22,16 +27,18 @@ const api = useApi();
 const events = ref<CampusEvent[]>([]);
 const reports = ref<SalesReport[]>([]);
 const applications = ref<PendingApplication[]>([]);
+const pendingResetCount = ref(0);
 const error = ref("");
 const success = ref("");
 const updatingEvent = ref<string | null>(null);
 
 async function loadAdminData() {
   error.value = "";
-  const [eventResult, reportResult, applicationResult] = await Promise.allSettled([
+  const [eventResult, reportResult, applicationResult, resetResult] = await Promise.allSettled([
     api.request<CampusEvent[]>("/api/campus-events"),
     api.request<SalesReport[]>("/api/campus-events/reports/sales"),
     api.request<PendingApplication[]>("/api/organizer-applications/pending"),
+    api.request<PasswordResetQueuePage>("/api/admin/password-reset-requests?page=0&size=1"),
   ]);
   const failures: string[] = [];
 
@@ -41,6 +48,8 @@ async function loadAdminData() {
   else failures.push(`Sales: ${apiMessage(reportResult.reason, "Unable to load sales data.")}`);
   if (applicationResult.status === "fulfilled") applications.value = applicationResult.value;
   else failures.push(`Applications: ${apiMessage(applicationResult.reason, "Unable to load organizer applications.")}`);
+  if (resetResult.status === "fulfilled") pendingResetCount.value = resetResult.value.pendingCount;
+  else failures.push(`Password resets: ${apiMessage(resetResult.reason, "Unable to load reset requests.")}`);
   error.value = failures.join(" ");
 }
 
@@ -194,6 +203,19 @@ async function updateStatus(event: CampusEvent, decision: "approve" | "reject") 
                 <p>New organizer requests will appear here.</p>
               </div>
             </div>
+          </section>
+
+          <section class="panel reset-overview-card">
+            <div class="panel-heading">
+              <div>
+                <h2>Password reset requests</h2>
+                <p>Review account recovery requests before issuing a secure email link.</p>
+              </div>
+              <span class="status-badge status-pending_approval">{{ pendingResetCount }} pending</span>
+            </div>
+            <NuxtLink class="button button-secondary" to="/admin/users?tab=reset-requests">
+              Open recovery queue
+            </NuxtLink>
           </section>
 
           <section class="panel">

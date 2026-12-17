@@ -105,39 +105,44 @@ async function review(application: Application, decision: "approve" | "reject") 
     </template>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-if="notice" class="notice notice-success" role="status">{{ notice }}</p>
-    <label class="event-search-filter search-with-icon">
-      <Search aria-hidden="true" />
-      <span class="visually-hidden">Search organizer applications</span>
-      <input v-model="searchText" type="search" placeholder="Search organization, applicant, or email" />
-    </label>
-    <section class="metric-grid" aria-label="Organizer application totals">
-      <article class="metric-card">
-        <p class="metric-label">Pending applications</p>
-        <p class="metric-value">{{ counts.pending }}</p>
-      </article>
-      <article class="metric-card">
-        <p class="metric-label">Approved organizers</p>
-        <p class="metric-value">{{ counts.approved }}</p>
-      </article>
-      <article class="metric-card">
-        <p class="metric-label">Rejected applications</p>
-        <p class="metric-value">{{ counts.rejected }}</p>
-      </article>
-    </section>
-    <div class="event-status-filter application-status-tabs" role="tablist" aria-label="Filter applications">
-      <button
-        v-for="status in ['ALL', 'PENDING', 'APPROVED', 'REJECTED'] as const"
-        :key="status"
-        class="button button-secondary"
-        type="button"
-        role="tab"
-        :aria-selected="selectedStatus === status"
-        @click="selectedStatus = status"
-      >
-        {{ status === "ALL" ? "All applications" : status }}
-      </button>
-    </div>
-    <div v-if="visibleApplications.length" class="workspace-stack">
+    <div class="workspace-stack">
+      <section class="metric-grid" aria-label="Organizer application totals">
+        <article class="metric-card">
+          <p class="metric-label">Pending applications</p>
+          <p class="metric-value">{{ counts.pending }}</p>
+        </article>
+        <article class="metric-card">
+          <p class="metric-label">Approved organizers</p>
+          <p class="metric-value">{{ counts.approved }}</p>
+        </article>
+        <article class="metric-card">
+          <p class="metric-label">Rejected applications</p>
+          <p class="metric-value">{{ counts.rejected }}</p>
+        </article>
+      </section>
+      <section class="panel application-filter-panel" aria-label="Filter organizer applications">
+        <div class="event-filter-bar application-filter-bar">
+          <div class="event-status-filter application-status-tabs" role="tablist" aria-label="Application status">
+            <button
+              v-for="status in ['ALL', 'PENDING', 'APPROVED', 'REJECTED'] as const"
+              :key="status"
+              class="button button-secondary"
+              type="button"
+              role="tab"
+              :aria-selected="selectedStatus === status"
+              @click="selectedStatus = status"
+            >
+              {{ status === "ALL" ? "All applications" : status }}
+            </button>
+          </div>
+          <label class="event-search-filter search-with-icon">
+            <Search aria-hidden="true" />
+            <span class="visually-hidden">Search organizer applications</span>
+            <input v-model="searchText" type="search" placeholder="Search organization, applicant, or email" />
+          </label>
+        </div>
+      </section>
+      <div v-if="visibleApplications.length" class="workspace-stack">
       <article
         v-for="application in visibleApplications"
         :key="application.id"
@@ -176,39 +181,40 @@ async function review(application: Application, decision: "approve" | "reject") 
             View proof document
           </a>
         </p>
-        <label class="workspace-form application-review-notes">
-          Review notes (optional)
-          <textarea v-model="reviewNotes[application.id]" rows="3" maxlength="2000" />
-        </label>
-        <div class="approval-actions">
-          <button
-            v-if="application.status === 'PENDING'"
-            type="button"
-            :disabled="updating === application.id"
-            @click="review(application, 'approve')"
-          >
-            <BadgeCheck aria-hidden="true" />
-            {{ updating === application.id ? "Saving…" : "Approve and grant organizer role" }}
-          </button>
-          <button
-            v-if="application.status === 'PENDING'"
-            type="button"
-            class="button-danger"
-            :disabled="updating === application.id"
-            @click="review(application, 'reject')"
-          >
-            <CircleX aria-hidden="true" />
-            Reject
-          </button>
+        <div v-if="application.status === 'PENDING'" class="application-review-bar">
+          <label class="application-review-notes">
+            Review notes (optional)
+            <textarea v-model="reviewNotes[application.id]" rows="2" maxlength="2000" />
+          </label>
+          <div class="approval-actions">
+            <button
+              type="button"
+              :disabled="updating === application.id"
+              @click="review(application, 'approve')"
+            >
+              <BadgeCheck aria-hidden="true" />
+              {{ updating === application.id ? "Saving…" : "Approve & grant organizer role" }}
+            </button>
+            <button
+              type="button"
+              class="button-danger"
+              :disabled="updating === application.id"
+              @click="review(application, 'reject')"
+            >
+              <CircleX aria-hidden="true" />
+              Reject
+            </button>
+          </div>
         </div>
       </article>
     </div>
-    <section v-else class="empty-state">
-      <div>
-        <BadgeCheck aria-hidden="true" />
-        <h2>No {{ selectedStatus === "ALL" ? "matching" : selectedStatus.toLowerCase() }} applications</h2>
-        <p>Applications with this status will appear here.</p>
-      </div>
-    </section>
+      <section v-else class="empty-state">
+        <div>
+          <BadgeCheck aria-hidden="true" />
+          <h2>No {{ selectedStatus === "ALL" ? "matching" : selectedStatus.toLowerCase() }} applications</h2>
+          <p>Applications with this status will appear here.</p>
+        </div>
+      </section>
+    </div>
   </WorkspaceShell>
 </template>

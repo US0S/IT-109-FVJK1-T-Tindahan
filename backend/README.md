@@ -27,7 +27,7 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 .\run-local.ps1
 ```
 
-The seed account usernames and emails are fixed; passwords are supplied at launch and are never stored in source. To disable demo seeding, set `$env:SEED_DEMO_DATA = 'false'` and launch `.\mvnw.cmd spring-boot:run` manually with `DB_PASSWORD` and `JWT_SECRET` set. Set `AUTH_COOKIE_SECURE=true` when serving over HTTPS; it remains `false` for local HTTP.
+The seed account usernames and emails are fixed; passwords are supplied at launch and are never stored in source. Demo seeding is opt-in with `$env:SEED_DEMO_DATA = 'true'`; leave it disabled in production. Launch `.\mvnw.cmd spring-boot:run` with `DB_PASSWORD` and `JWT_SECRET` set. Set `AUTH_COOKIE_SECURE=true` when serving over HTTPS; it remains `false` for local HTTP.
 
 The launcher detects a healthy backend already listening on port `3002` and leaves it running. To intentionally restart it, first identify the listener and verify that it is the backend:
 
@@ -37,6 +37,22 @@ Get-Process -Id <OwningProcess>
 Stop-Process -Id <OwningProcess>
 .\run-local.ps1
 ```
+
+### Local checkout and payment status
+
+Run the app locally at `http://localhost:3000`. Xendit hosted checkout works in sandbox; local mode omits the hosted return URL, and the processing page checks payment status through the backend sync endpoint. Webhook delivery requires a deployed, publicly reachable backend; local demos can use payment synchronization instead.
+
+## Compliance features
+
+| Area | Implementation | Verification |
+|---|---|---|
+| Attendee event lockdown | Attendees receive `403` from event/tier mutation APIs; Nuxt routes `/organizer/**`, `/admin/**`, and `/events/create` redirect attendees to `/events`. | `POST /api/campus-events` as attendee -> `403` |
+| XSS and security headers | Server-side plain-text escaping and global CSP, nosniff, frame, referrer, and permissions headers. | Inspect response headers and submit HTML text; markup is escaped |
+| Rate limiting | Caffeine fixed-window filters on auth, checkout, and ticket verification routes; `429` includes `Retry-After`. | Repeat a protected request over configured limit |
+| CAPTCHA | Server-side Google reCAPTCHA v2 verification when `CAPTCHA_ENABLED=true`; login, registration, and organizer applications require a valid token. | Use the official test keys only for demos; they always pass and display a red testing-only banner. Never use them in production. |
+| Event/tier cache | Caffeine `published_events`, `published_event_detail`, and `tier_remaining_counts` cache regions with mutation eviction. | Start/restart events and observe cache eviction |
+| Object storage | Supabase/S3-compatible adapter validates poster MIME and 5 MB limit and uses UUID object names. | `POST /api/uploads/poster` with valid/invalid files |
+| QR ticket email | Async paid-ticket email with ZXing PNG CID QR and `qr_email_sent_at` idempotency. | Pay free/paid order; confirm one email and resend via `/api/ticket-orders/{id}/resend-ticket-email` |
 
 API base:
 

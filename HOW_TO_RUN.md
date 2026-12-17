@@ -18,7 +18,7 @@ In pgAdmin, connect to your local PostgreSQL server and create this database:
 CREATE DATABASE "Campus_Event_Booking_&_Ticketing";
 ```
 
-Keep the exact capitalization and quote the database identifier. On a new empty database, Flyway creates the tables. On a database created by an earlier version, Flyway records a baseline and applies the new verification/payment migration; existing users are treated as verified so existing accounts continue to work.
+Keep the exact capitalization and quote the database identifier. On a new empty database, Flyway creates the tables. On a database created by an earlier version, Flyway records a baseline and applies the current migrations; existing users are treated as verified so existing accounts continue to work.
 
 ## 2. Configure environment variables
 
@@ -38,9 +38,11 @@ All three seed passwords must follow the login policy: 8–64 characters, at lea
 
 Optional integrations:
 
-- **Google:** Set `GOOGLE_CLIENT_ID` and `NUXT_PUBLIC_GOOGLE_CLIENT_ID` to the same Google OAuth Web client ID. Add every exact browser origin you use to its authorized JavaScript origins, including the current HTTPS frontend tunnel origin (for example `https://<frontend-tunnel-host>`; enter only the origin, without a path). For local development, add `http://127.0.0.1:3000`, `http://localhost:3000`, and, if Nuxt falls back to port 3001, the corresponding `:3001` origins. A new Cloudflare Quick Tunnel hostname must also be added. Google ID tokens are verified by the backend; no Google client secret is needed.
+- **Google:** Set `GOOGLE_CLIENT_ID` and `NUXT_PUBLIC_GOOGLE_CLIENT_ID` to the same Google OAuth Web client ID. For local development, add `http://127.0.0.1:3000`, `http://localhost:3000`, and, if Nuxt falls back to port 3001, the corresponding `:3001` origins to its authorized JavaScript origins. Google ID tokens are verified by the backend; no Google client secret is needed.
 - **Email verification:** Configure `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, and `MAIL_FROM`, then set `EMAIL_VERIFICATION_ENABLED=true`. Standard account registration is disabled with an explicit service error until a sender is configured. Existing seeded accounts and verified Google accounts can still sign in.
-- **Xendit:** Set `XENDIT_SECRET_KEY` and a private `XENDIT_CALLBACK_TOKEN` from your Xendit sandbox/dashboard. Keep `XENDIT_API_URL=https://api.xendit.co`. Ticket prices are stored in centavos locally and converted to PHP units for Xendit. For local callbacks and return URLs, expose the backend and frontend through HTTPS tunnels, set `APP_FRONTEND_URL` to the HTTPS frontend URL, and register `https://<backend-tunnel>/api/webhooks/xendit` as the Xendit payment-session callback URL. The callback token in the Xendit dashboard must match `XENDIT_CALLBACK_TOKEN`.
+- **Password recovery:** Uses the same SMTP settings and CAPTCHA configuration. Attendees submit a reset request from **Forgot password?**; a Super Admin reviews it in **Users & Roles → Password reset requests**. Approval sends a one-time link that expires after one hour. Set `RECOVERY_RATE_LIMIT_PER_MINUTE` to adjust the per-IP recovery limit (default: 5 requests/minute).
+- **Xendit:** Set `XENDIT_SECRET_KEY` with `MONEY-IN-WRITE` permission and a private `XENDIT_CALLBACK_TOKEN`. Keep `XENDIT_API_URL=https://api.xendit.co`; new hosted checkouts use `POST /v2/invoices`, with the payer email and configurable `XENDIT_INVOICE_DESCRIPTION`. Enable the payment methods you want in the Xendit dashboard. Set `APP_FRONTEND_URL` to the frontend origin (`http://127.0.0.1:3000` locally, HTTPS in production). Local checkout returns to `/payment/processing`, which verifies status through the backend; it does not require a public tunnel. For deployed webhooks, configure the Xendit Invoice paid/expired callback to `/api/webhooks/xendit` and make its callback token match `XENDIT_CALLBACK_TOKEN`.
+- **CAPTCHA:** `.env.example` contains Google's official reCAPTCHA v2 test keys for local/demo use, with both backend (`CAPTCHA_*`) and Nuxt (`NUXT_PUBLIC_CAPTCHA_*`) settings enabled. They automatically pass all verification and display a red **"for testing purposes only"** banner; they are not bot protection and must never be used in production. Replace both keys with real keys registered for your production domains. The public site key is safe to expose; never put the secret key in a `NUXT_PUBLIC_*` variable.
 
 For production, use a real HTTPS frontend URL, set `AUTH_COOKIE_SECURE=true`, and supply secrets through the deployment platform’s secret manager rather than a local file.
 
@@ -86,7 +88,7 @@ npm install
 npm run dev
 ```
 
-The web app is available at `http://127.0.0.1:3000` and proxies `/api/**` to the backend. Nuxt reads `NUXT_PUBLIC_GOOGLE_CLIENT_ID` from the workspace-root `.env`; restart the frontend after changing it. The Google client ID is public and must never be replaced with a client secret.
+The web app is available at `http://127.0.0.1:3000` and proxies `/api/**` to the backend. Nuxt reads public CAPTCHA and Google client settings from the workspace-root `.env`; restart the frontend after changing them. The Google client ID and CAPTCHA site key are public values and must never be replaced with client or CAPTCHA secrets.
 
 ## 5. Demo accounts
 
@@ -94,21 +96,24 @@ Login uses email. The usernames are fixed; passwords are the values configured i
 
 | Role | Username | Email | Password variable |
 | --- | --- | --- | --- |
-| Super Admin | `super_admin` | `super.admin@campus.edu` | `SEED_SUPER_ADMIN_PASSWORD` |
-| Event Organizer | `event_organizer` | `organizer@campus.edu` | `SEED_ORGANIZER_PASSWORD` |
-| Attendee | `campus_attendee` | `attendee@campus.edu` | `SEED_ATTENDEE_PASSWORD` |
+| Super Admin | `super_admin`, `super_admin_2`, `super_admin_3` | `super.admin@campus.edu`, `super.admin2@campus.edu`, `super.admin3@campus.edu` | `SEED_SUPER_ADMIN_PASSWORD` |
+| Event Organizer | `event_organizer`, `event_organizer_2`, `event_organizer_3` | `organizer@campus.edu`, `organizer2@campus.edu`, `organizer3@campus.edu` | `SEED_ORGANIZER_PASSWORD` |
+| Attendee | `campus_attendee`, `campus_attendee_2`, `campus_attendee_3` | `attendee@campus.edu`, `attendee2@campus.edu`, `attendee3@campus.edu` | `SEED_ATTENDEE_PASSWORD` |
 
-The seed accounts are marked verified. A newly registered email/password account must follow its email verification link before signing in. Google sign-in creates or links an attendee account only when Google reports the email as verified.
+The nine seed accounts are marked verified; each role's three demo accounts share its configured local seed password. A newly registered email/password account must follow its email verification link before signing in. Google sign-in creates or links an attendee account only when Google reports the email as verified.
 
 ## 6. Smoke-test the workflows
 
-1. Sign in as `campus_attendee`; open **Tickets** and **Transactions**. Both pages should show only orders belonging to that attendee and return without a permission error.
-2. As the attendee, open **Events**, create an event with one or more ticket tiers, and submit it. It should appear with `PENDING_APPROVAL`.
-3. Sign in as `event_organizer` and repeat event creation. Its event and ticket tiers should be owned by that organizer.
+1. Sign in as `campus_attendee`; open **My tickets** and **Transactions**. Both pages should show only orders belonging to that attendee, with tickets paginated at 12 and transactions at 15 per page.
+2. As the attendee, browse published **Events**, reserve a ticket, and confirm the order appears in **My tickets** and **Transactions** as `UNPAID`. Attendees cannot create events or use organizer/admin pages.
+3. Sign in as `event_organizer`, open **My Events**, create an event with one or more ticket tiers, and submit it. It should appear with `PENDING_APPROVAL` and be owned by that organizer.
 4. Sign in as `super_admin`; approve the pending events. They should then be visible in the public published-event list.
-5. Sign back in as an attendee; reserve a published ticket. Confirm it appears as `UNPAID` in Tickets/Transactions. Start Checkout, pay using Xendit sandbox methods, and verify the backend marks the order `PAID` only after a callback-token-verified webhook and a server-side session fetch agree on reference and amount.
+5. Sign back in as an attendee; reserve a published ticket. Confirm it appears as `UNPAID` in Tickets/Transactions. Start Checkout and pay using an enabled Xendit sandbox method. Confirm Xendit returns to `/payment/processing` and the backend marks the order `PAID` only after a server-side invoice fetch verifies its reference, currency, and amount. Deployed callbacks must also pass the callback-token check.
 6. Open the attendee’s paid ticket. Confirm the UUID is stable and that authorized event staff can verify it once; a second verification should be rejected as already used.
 7. Test email registration using a mailbox handled by the configured SMTP service; follow the 24-hour verification link. For local Google sign-in, ensure the authorized origin and matching client ID are configured.
+8. With CAPTCHA enabled, verify the checkbox on Login, Register, and Organizer Application. Submitting without a completed checkbox must show a clear message; after a failed password or API submission, the widget must reset and require a new token. The Google OAuth button must still work without solving the form CAPTCHA.
+9. Repeat the frontend CAPTCHA checks on `http://localhost:3000`. Google's official test keys require no domain allowlist and should show the red testing-only banner.
+10. Submit a password reset request from the login page, approve it as `super_admin`, follow the one-hour email link, and confirm the old session no longer works after the password changes.
 
 The seeded demo passwords are local values that you choose. Do not copy passwords or keys into source files, screenshots, issue comments, or commits.
 
@@ -120,7 +125,7 @@ The seeded demo passwords are local values that you choose. Do not copy password
 - **Registration reports email verification is not configured:** Configure SMTP and `MAIL_FROM`, then enable `EMAIL_VERIFICATION_ENABLED=true`.
 - **Google sign-in is unavailable:** Verify that both client-ID variables match, that the Google OAuth client is a Web application, and that the browser origin is authorized.
 - **Xendit checkout cannot start:** Check the sandbox secret, the centavo-to-PHP conversion, and the provider HTTP status shown in the error. Never log or share the secret key.
-- **Xendit stays on its success page or returns to login:** The backend omits return URLs unless `APP_FRONTEND_URL` is HTTPS. Use an HTTPS tunnel for the frontend, set `APP_FRONTEND_URL` to that tunnel URL, and open the app through that same URL before signing in and checking out; browser session cookies are scoped to the hostname. If login is required after returning from Xendit, signing in resumes the original payment-status page. Set the Xendit webhook URL to the HTTPS backend tunnel plus `/api/webhooks/xendit`, restart the backend, then create a new checkout; existing sessions keep their original return settings.
-- **Payment remains pending:** Check that the public callback URL is reachable over HTTPS, the callback token matches, and the Xendit session amount/reference match the local order. Use the processing page’s status check to perform a server-side session lookup.
+- **Xendit stays on its success page or returns to login:** Local mode omits Xendit return URLs. Reopen Tickets or Transactions to check status; the processing page can sync payment status with Xendit. For deployed use, set `APP_FRONTEND_URL` to the stable HTTPS frontend address.
+- **Payment remains pending:** Check that the deployed callback URL is reachable over HTTPS, the callback token matches, and the Xendit session amount/reference match the local order. Use the processing page’s status check to perform a server-side session lookup.
 - **Checkout says orders belong to a different session:** An order attached to an active Xendit checkout cannot be moved into a new checkout. Resume that payment from the Tickets or Checkout page, and select only other unpaid orders for a new checkout.
 - **Port 3000/3002 is occupied:** Identify the process with `Get-NetTCPConnection` and `Get-Process -Id`; stop only the verified process if a restart is intended.

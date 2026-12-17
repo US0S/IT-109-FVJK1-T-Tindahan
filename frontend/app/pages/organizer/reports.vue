@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ChartNoAxesCombined, Download } from "@lucide/vue";
-import type { OrganizerSalesReport } from "~/types/api";
+import type { OrganizerSalesReport, PagedResponse, SalesOrderRow } from "~/types/api";
 import { apiMessage, useApi } from "~/composables/useApi";
 import { formatCentavos } from "~/utils/currency";
 
@@ -18,6 +18,21 @@ const toDate = ref("");
 const error = ref("");
 const loading = ref(true);
 let reportRequestId = 0;
+const orderRows = ref<SalesOrderRow[]>([]);
+const orderPage = ref(0);
+const orderTotalPages = ref(0);
+const orderTotalItems = ref(0);
+const orderLoading = ref(false);
+const orderError = ref("");
+let orderRequestId = 0;
+
+function reportQuery(includeEvent = false) {
+  const query = new URLSearchParams();
+  if (includeEvent && selectedEventId.value) query.set("eventId", selectedEventId.value);
+  if (fromDate.value) query.set("from", fromDate.value);
+  if (toDate.value) query.set("to", toDate.value);
+  return query.toString();
+}
 
 async function loadReports() {
   const requestId = ++reportRequestId;
@@ -28,10 +43,7 @@ async function loadReports() {
     loading.value = false;
     return;
   }
-  const query = new URLSearchParams();
-  if (fromDate.value) query.set("from", fromDate.value);
-  if (toDate.value) query.set("to", toDate.value);
-  const queryString = query.toString();
+  const queryString = reportQuery();
   const suffix = queryString ? `?${queryString}` : "";
   loading.value = true;
   try {
@@ -42,14 +54,47 @@ async function loadReports() {
   } catch (caught) {
     if (requestId === reportRequestId) {
       error.value = apiMessage(caught, "Unable to load your sales reports.");
+      reports.value = [];
     }
   } finally {
     if (requestId === reportRequestId) loading.value = false;
   }
 }
 
+async function loadOrderRows() {
+  const requestId = ++orderRequestId;
+  const query = reportQuery(true);
+  const params = new URLSearchParams(query);
+  params.set("page", String(orderPage.value));
+  params.set("size", "15");
+  orderLoading.value = true;
+  orderError.value = "";
+  try {
+    const result = await api.request<PagedResponse<SalesOrderRow>>(
+      `/api/campus-events/reports/sales/orders?${params.toString()}`,
+    );
+    if (requestId !== orderRequestId) return;
+    orderRows.value = result.items;
+    orderTotalPages.value = result.totalPages;
+    orderTotalItems.value = result.totalItems;
+  } catch (caught) {
+    if (requestId === orderRequestId) {
+      orderError.value = apiMessage(caught, "Unable to load the order ledger.");
+      orderRows.value = [];
+    }
+  } finally {
+    if (requestId === orderRequestId) orderLoading.value = false;
+  }
+}
+
 await loadReports();
 watch([fromDate, toDate], () => void loadReports());
+watch([fromDate, toDate, selectedEventId], () => {
+  orderPage.value = 0;
+  void loadOrderRows();
+});
+watch(orderPage, () => void loadOrderRows());
+await loadOrderRows();
 
 const visibleReports = computed(() => selectedEventId.value
   ? reports.value.filter((report) => report.eventId === selectedEventId.value)
@@ -81,12 +126,9 @@ const tierRows = computed(() =>
     report.tiers.map((tier) => ({ ...tier, eventTitle: report.title })),
   ),
 );
-const capacityRows = computed(() => visibleReports.value.map((report) => ({
-  ...report,
-  utilization: report.totalCapacity > 0
-    ? Math.min(100, Math.round((report.reservedTickets / report.totalCapacity) * 100))
-    : 0,
-})));
+const topEvents = computed(() => [...visibleReports.value]
+  .sort((left, right) => right.revenueInCentavos - left.revenueInCentavos)
+  .slice(0, 5));
 const dailyRows = computed(() => {
   const grouped = new Map<string, { orders: number; tickets: number; revenueInCentavos: number }>();
   for (const report of visibleReports.value) {
@@ -107,34 +149,23 @@ const maxDailyRevenue = computed(() =>
   Math.max(0, ...dailyRows.value.map((day) => day.revenueInCentavos)),
 );
 
-function csvCell(value: string | number) {
-  return `"${String(value).replaceAll('"', '""')}"`;
+function exportCsv() {
+  const query = reportQuery(true);
+  window.location.assign(`/api/campus-events/reports/sales/export${query ? `?${query}` : ""}`);
 }
 
-function exportCsv() {
-  const rows = [
-    ["Event", "Status", "Ticket tier", "Price (centavos)", "Capacity", "Reserved tickets", "Paid tickets", "Used tickets", "Revenue (centavos)"],
-    ...visibleReports.value.flatMap((report) =>
-      report.tiers.map((tier) => [
-        report.title,
-        report.status,
-        tier.name,
-        tier.priceInCentavos,
-        tier.capacity,
-        tier.reservedTickets,
-        tier.paidTickets,
-        tier.usedTickets,
-        tier.revenueInCentavos,
-      ]),
-    ),
-  ];
-  const csv = `\uFEFF${rows.map((row) => row.map(csvCell).join(",")).join("\r\n")}`;
-  const objectUrl = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-  const anchor = document.createElement("a");
-  anchor.href = objectUrl;
-  anchor.download = "campus-event-sales.csv";
-  anchor.click();
-  URL.revokeObjectURL(objectUrl);
+function resetFilters() {
+  selectedEventId.value = "";
+  fromDate.value = "";
+  toDate.value = "";
+}
+
+function capacityPercent(reserved: number, capacity: number) {
+  return capacity > 0 ? Math.min(100, Math.round((reserved / capacity) * 100)) : 0;
+}
+
+function handleOrderErrorRetry() {
+  void loadOrderRows();
 }
 </script>
 
@@ -144,10 +175,13 @@ function exportCsv() {
     eyebrow="Organizer workspace"
     description="Review ticket revenue, tier performance, and capacity for events owned by your account."
   >
-    <p v-if="error" class="error" role="alert">{{ error }}</p>
+    <div v-if="error" class="report-error error" role="alert">
+      <span>{{ error }}</span>
+      <button class="button button-secondary" type="button" @click="loadReports">Retry</button>
+    </div>
     <p v-if="loading" class="loading-state">Loading your sales reports…</p>
 
-    <template v-else>
+    <template v-else-if="!error">
       <section class="report-toolbar panel" aria-label="Report filters">
         <label>
           Event
@@ -166,6 +200,14 @@ function exportCsv() {
           To
           <input v-model="toDate" type="date" />
         </label>
+        <button
+          class="button button-secondary"
+          type="button"
+          :disabled="!selectedEventId && !fromDate && !toDate"
+          @click="resetFilters"
+        >
+          Reset
+        </button>
         <button
           class="button button-secondary"
           type="button"
@@ -202,85 +244,154 @@ function exportCsv() {
         </section>
 
         <div class="report-analytics-grid">
-          <section class="panel">
-            <div class="panel-heading">
-              <div>
-                <h2>Revenue by ticket tier</h2>
-                <p>Amounts use the order’s saved price in PHP centavos.</p>
-              </div>
-            </div>
-            <div v-if="tierRows.length" class="report-tier-list">
-              <article v-for="tier in tierRows" :key="tier.tierId" class="report-tier-row">
+          <div class="report-main-column">
+            <section class="panel">
+              <div class="panel-heading">
                 <div>
-                  <strong>{{ tier.name }}</strong>
-                  <small>{{ tier.eventTitle }} · {{ tier.paidTickets }} paid / {{ tier.capacity }} capacity</small>
+                  <h2>Daily paid ticket sales</h2>
+                  <p>Last {{ dailyRows.length }} reporting day{{ dailyRows.length === 1 ? "" : "s" }} in UTC.</p>
                 </div>
-                <strong>{{ formatCentavos(tier.revenueInCentavos) }}</strong>
-              </article>
-            </div>
-            <p v-else class="metric-note">No ticket tiers have been added to these events.</p>
-          </section>
-
-          <section class="panel">
-            <div class="panel-heading">
-              <div>
-                <h2>Capacity utilization</h2>
-                <p>Reserved inventory compared with each event’s capacity.</p>
+                <ChartNoAxesCombined aria-hidden="true" />
               </div>
-            </div>
-            <div class="capacity-list">
-              <article v-for="report in capacityRows" :key="report.eventId" class="capacity-row">
-                <div class="capacity-row-heading">
-                  <strong>{{ report.title }}</strong>
-                  <span>{{ report.utilization }}%</span>
+              <div v-if="dailyRows.length" class="sales-chart" role="img" aria-label="Daily revenue bar chart">
+                <div v-for="day in dailyRows" :key="day.date" class="sales-chart-column">
+                  <strong>{{ formatCentavos(day.revenueInCentavos) }}</strong>
+                  <span
+                    class="sales-chart-bar"
+                    :style="{
+                      height: `${maxDailyRevenue
+                        ? Math.max(8, day.revenueInCentavos / maxDailyRevenue * 140)
+                        : 8}px`,
+                    }"
+                    :aria-label="`${day.date}: ${day.tickets} tickets`"
+                  />
+                  <time :datetime="day.date">{{ day.date.slice(5) }}</time>
                 </div>
-                <div
-                  class="capacity-track"
-                  role="progressbar"
-                  :aria-label="`${report.title} capacity reserved`"
-                  :aria-valuenow="report.utilization"
-                  aria-valuemin="0"
-                  aria-valuemax="100"
-                >
-                  <span :style="{ width: `${report.utilization}%` }" />
+              </div>
+              <div v-else class="empty-state report-empty-state">
+                <div>
+                  <ChartNoAxesCombined aria-hidden="true" />
+                  <h3>No daily sales yet</h3>
+                  <p>Daily totals appear after an order is paid.</p>
                 </div>
-                <small>{{ report.reservedTickets }} / {{ report.totalCapacity }} reserved</small>
-              </article>
-            </div>
-          </section>
-        </div>
+              </div>
+            </section>
 
-        <section class="panel">
-          <div class="panel-heading">
-            <div>
-              <h2>Daily paid ticket sales</h2>
-              <p>Last {{ dailyRows.length }} reporting day{{ dailyRows.length === 1 ? "" : "s" }} in UTC.</p>
-            </div>
-            <ChartNoAxesCombined aria-hidden="true" />
+            <section class="panel report-ledger-panel">
+              <div class="panel-heading">
+                <div>
+                  <h2>Paid order ledger</h2>
+                  <p>
+                    {{ orderTotalItems }} paid order{{ orderTotalItems === 1 ? "" : "s" }}
+                    match these filters.
+                  </p>
+                </div>
+              </div>
+              <p v-if="orderError" class="error" role="alert">
+                {{ orderError }}
+                <button class="text-link" type="button" @click="handleOrderErrorRetry">Retry</button>
+              </p>
+              <p v-else-if="orderLoading" class="loading-state" role="status">Loading paid orders…</p>
+              <div v-else-if="orderRows.length" class="report-ledger-scroll">
+                <table class="report-ledger">
+                  <thead>
+                    <tr>
+                      <th scope="col">Attendee</th>
+                      <th scope="col">Event / tier</th>
+                      <th scope="col">Quantity</th>
+                      <th scope="col">Paid</th>
+                      <th scope="col">Reference</th>
+                      <th scope="col">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="order in orderRows" :key="order.orderId">
+                      <td>{{ order.attendeeName }}</td>
+                      <td>{{ order.eventTitle }}<small>{{ order.tierName }}</small></td>
+                      <td>{{ order.quantity }}</td>
+                      <td><span class="status-badge" :class="`status-${order.status.toLowerCase()}`">{{ order.status }}</span></td>
+                      <td>{{ order.paymentReference || order.orderId }}</td>
+                      <td>{{ formatCentavos(order.totalInCentavos) }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <div v-else class="empty-state compact-empty-state">
+                <div>
+                  <ChartNoAxesCombined aria-hidden="true" />
+                  <h3>No paid orders match these filters</h3>
+                  <p>Try a different event or date range. Paid orders appear here after payment is confirmed.</p>
+                </div>
+              </div>
+              <div v-if="orderRows.length && orderTotalPages > 1" class="pagination-controls">
+                <button
+                  class="button button-secondary"
+                  type="button"
+                  :disabled="orderPage <= 0"
+                  @click="orderPage -= 1"
+                >Previous</button>
+                <span>Page {{ orderPage + 1 }} of {{ orderTotalPages }}</span>
+                <button
+                  class="button button-secondary"
+                  type="button"
+                  :disabled="orderPage + 1 >= orderTotalPages"
+                  @click="orderPage += 1"
+                >Next</button>
+              </div>
+            </section>
           </div>
-          <div v-if="dailyRows.length" class="sales-chart" role="img" aria-label="Daily revenue bar chart">
-            <div v-for="day in dailyRows" :key="day.date" class="sales-chart-column">
-              <strong>{{ formatCentavos(day.revenueInCentavos) }}</strong>
-              <span
-                class="sales-chart-bar"
-                :style="{
-                  height: `${maxDailyRevenue
-                    ? Math.max(8, day.revenueInCentavos / maxDailyRevenue * 140)
-                    : 8}px`,
-                }"
-                :aria-label="`${day.date}: ${day.tickets} tickets`"
-              />
-              <time :datetime="day.date">{{ day.date.slice(5) }}</time>
-            </div>
-          </div>
-          <div v-else class="empty-state report-empty-state">
-            <div>
-              <ChartNoAxesCombined aria-hidden="true" />
-              <h3>No daily sales yet</h3>
-              <p>Daily totals appear after an order is paid.</p>
-            </div>
-          </div>
-        </section>
+
+          <aside class="report-side-column">
+            <section class="panel">
+              <div class="panel-heading">
+                <div>
+                  <h2>Tier performance</h2>
+                  <p>Paid ticket sales and reserved capacity by tier.</p>
+                </div>
+              </div>
+              <div v-if="tierRows.length" class="report-tier-list">
+                <article v-for="tier in tierRows" :key="tier.tierId" class="report-tier-row">
+                  <div class="report-tier-heading">
+                    <span><strong>{{ tier.name }}</strong><small>{{ tier.eventTitle }}</small></span>
+                    <strong>{{ formatCentavos(tier.revenueInCentavos) }}</strong>
+                  </div>
+                  <div
+                    class="capacity-track"
+                    role="progressbar"
+                    :aria-label="`${tier.name} reserved capacity`"
+                    :aria-valuenow="capacityPercent(tier.reservedTickets, tier.capacity)"
+                    aria-valuemin="0"
+                    aria-valuemax="100"
+                  >
+                    <span :style="{ width: `${capacityPercent(tier.reservedTickets, tier.capacity)}%` }" />
+                  </div>
+                  <small class="report-tier-summary">
+                    {{ tier.paidTickets }} paid · {{ tier.reservedTickets }} / {{ tier.capacity }} reserved
+                  </small>
+                </article>
+              </div>
+              <p v-else class="metric-note">No ticket tiers have been added to these events.</p>
+            </section>
+
+            <section class="panel">
+              <div class="panel-heading">
+                <div>
+                  <h2>Top events</h2>
+                  <p>Ranked by confirmed ticket revenue.</p>
+                </div>
+              </div>
+              <div class="top-event-list">
+                <article v-for="report in topEvents" :key="report.eventId" class="top-event-row">
+                  <div>
+                    <strong>{{ report.title }}</strong>
+                    <small>{{ report.paidTickets }} paid · {{ report.reservedTickets }} / {{ report.totalCapacity }} reserved</small>
+                  </div>
+                  <strong>{{ formatCentavos(report.revenueInCentavos) }}</strong>
+                </article>
+              </div>
+            </section>
+          </aside>
+        </div>
       </section>
 
       <section v-else class="empty-state">
@@ -288,7 +399,15 @@ function exportCsv() {
           <ChartNoAxesCombined aria-hidden="true" />
           <h2>No events to report</h2>
           <p>Events owned by your organizer account will appear here.</p>
-          <NuxtLink class="button" to="/organizer/events">View my events</NuxtLink>
+          <div class="report-empty-actions">
+            <NuxtLink class="button" to="/organizer/events?create=1">Create event</NuxtLink>
+            <NuxtLink class="button button-secondary" to="/organizer/events">View my events</NuxtLink>
+          </div>
+          <ol class="report-empty-guide">
+            <li><strong>1</strong><span>Create event<br />and ticket tiers</span></li>
+            <li><strong>2</strong><span>Sell tickets<br />and issue QR passes</span></li>
+            <li><strong>3</strong><span>Track sales<br />and check-ins</span></li>
+          </ol>
         </div>
       </section>
     </template>

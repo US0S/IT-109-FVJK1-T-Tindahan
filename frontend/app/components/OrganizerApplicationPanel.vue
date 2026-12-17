@@ -13,6 +13,7 @@ interface Application {
 }
 
 const api = useApi();
+const runtimeConfig = useRuntimeConfig();
 const application = ref<Application | null>(null);
 const organizationName = ref("");
 const organizationType = ref<OrganizationType>("USG");
@@ -24,6 +25,11 @@ const loading = ref(true);
 const submitting = ref(false);
 const error = ref("");
 const notice = ref("");
+const captchaToken = ref("");
+const captchaEnabled = String(runtimeConfig.public.captchaEnabled).toLowerCase() === "true";
+const captchaSiteKey = runtimeConfig.public.captchaSiteKey;
+const captchaProvider = runtimeConfig.public.captchaProvider;
+const captchaWidget = ref<{ reset: () => void } | null>(null);
 
 async function loadApplication() {
   try {
@@ -41,6 +47,10 @@ await loadApplication();
 async function submit() {
   error.value = "";
   notice.value = "";
+  if (captchaEnabled && !captchaToken.value) {
+    error.value = "Complete the CAPTCHA verification.";
+    return;
+  }
   submitting.value = true;
   try {
     application.value = await api.request<Application>("/api/organizer-applications", {
@@ -52,11 +62,13 @@ async function submit() {
         studentOrEmployeeId: studentOrEmployeeId.value.trim(),
         proofDocumentUrl: proofDocumentUrl.value.trim(),
         justification: justification.value.trim(),
+        captchaToken: captchaToken.value,
       },
     });
     notice.value = "Your organizer application has been submitted for review.";
   } catch (caught) {
     error.value = apiMessage(caught, "Unable to submit your application.");
+    captchaWidget.value?.reset();
   } finally {
     submitting.value = false;
   }
@@ -90,6 +102,13 @@ async function submit() {
         {{ application.reviewNotes || "No notes were provided." }}
       </p>
       <form class="workspace-form organizer-application-form" @submit.prevent="submit">
+        <CaptchaWidget
+          v-if="captchaEnabled"
+          ref="captchaWidget"
+          v-model="captchaToken"
+          :site-key="captchaSiteKey"
+          :provider="captchaProvider"
+        />
         <label>
           Organization name
           <input v-model="organizationName" maxlength="150" required />

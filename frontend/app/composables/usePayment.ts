@@ -4,10 +4,10 @@ import { useApi } from "~/composables/useApi";
 export function usePayment() {
   const api = useApi();
 
-  function checkout(orderIds: string[], contactName: string): Promise<PaymentSession> {
+  function checkout(orderIds: string[]): Promise<PaymentSession> {
     return api.request<PaymentSession>("/api/payments/checkout", {
       method: "POST",
-      body: { orderIds, contactName },
+      body: { orderIds },
     });
   }
 

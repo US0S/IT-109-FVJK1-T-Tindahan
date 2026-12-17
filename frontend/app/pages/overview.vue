@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowUpRight, CalendarDays, Ticket } from "@lucide/vue";
+import { ArrowUpRight, CalendarDays, MapPin, Ticket } from "@lucide/vue";
 import QrcodeVue from "qrcode.vue";
 import type { CampusEvent, OrganizationType, TicketOrder } from "~/types/api";
 import { apiMessage, useApi } from "~/composables/useApi";
@@ -27,6 +27,7 @@ const orders = ref<TicketOrder[]>([]);
 const application = ref<OrganizerApplicationSummary | null>(null);
 const error = ref("");
 const loading = ref(true);
+const ticketCopied = ref(false);
 
 async function loadOverview() {
   error.value = "";
@@ -70,6 +71,14 @@ const featuredEvents = computed(() => [...events.value]
     return leftStart - rightStart;
   })
   .slice(0, 4));
+const upcomingEventCount = computed(() =>
+  events.value.filter((event) => !event.startAt || Date.parse(event.startAt) >= Date.now()).length,
+);
+const activeTicketCount = computed(() =>
+  orders.value
+    .filter((order) => order.status === "PAID")
+    .reduce((total, order) => total + order.quantity, 0),
+);
 const nextTicket = computed(() => {
   const eventStart = (order: TicketOrder) => {
     const event = events.value.find((item) => item.id === order.tier.event.id);
@@ -85,13 +94,23 @@ const nextTicket = computed(() => {
   }) ?? null;
 });
 
-function formatDate(value?: string | null) {
-  if (!value) return "Date to be announced";
-  return new Date(value).toLocaleDateString("en-PH", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
+function formatDateBadge(value?: string | null) {
+  if (!value) return { month: "TBA", day: "—" };
+  const date = new Date(value);
+  return {
+    month: date.toLocaleString("en-PH", { month: "short" }).toUpperCase(),
+    day: date.toLocaleString("en-PH", { day: "2-digit" }),
+  };
+}
+
+async function copyTicketCode() {
+  if (!nextTicket.value) return;
+  try {
+    await navigator.clipboard.writeText(nextTicket.value.ticketUuid);
+    ticketCopied.value = true;
+  } catch (caught) {
+    error.value = apiMessage(caught, "Unable to copy this ticket code.");
+  }
 }
 </script>
 
@@ -108,13 +127,25 @@ function formatDate(value?: string | null) {
       <div class="attendee-bento">
         <div class="attendee-bento-primary">
           <section class="attendee-hero">
-            <p class="workspace-eyebrow">Campus life, in one place</p>
-            <h2>Make room for something memorable.</h2>
-            <p>Discover student events, reserve your spot, and keep your ticket ready for the door.</p>
-            <NuxtLink class="button attendee-hero-button" to="/events">
-              Explore campus events
-              <ArrowUpRight aria-hidden="true" />
-            </NuxtLink>
+            <div class="attendee-hero-copy">
+              <p class="attendee-hero-eyebrow">Campus life, in one place</p>
+              <h2>Make room for something memorable.</h2>
+              <p>Discover student events, reserve your spot, and keep your ticket ready for the door.</p>
+              <NuxtLink class="button attendee-hero-button" to="/events">
+                Explore campus events
+                <ArrowUpRight aria-hidden="true" />
+              </NuxtLink>
+            </div>
+            <div class="attendee-hero-stats" aria-label="Your campus at a glance">
+              <div>
+                <strong>{{ upcomingEventCount }}</strong>
+                <span>Upcoming events</span>
+              </div>
+              <div>
+                <strong>{{ activeTicketCount }}</strong>
+                <span>Active tickets</span>
+              </div>
+            </div>
           </section>
 
           <section class="panel attendee-featured-panel">
@@ -129,20 +160,22 @@ function formatDate(value?: string | null) {
               <NuxtLink
                 v-for="event in featuredEvents"
                 :key="event.id"
-                class="attendee-featured-card"
+                class="attendee-event-row"
                 to="/events"
               >
-                <div class="attendee-featured-poster">
-                  <img v-if="event.posterUrl" :src="event.posterUrl" :alt="`Poster for ${event.title}`" />
-                  <CalendarDays v-else aria-hidden="true" />
-                </div>
-                <div class="attendee-featured-copy">
-                  <p class="attendee-event-date">{{ formatDate(event.startAt) }}</p>
+                <time class="attendee-date-tile" :datetime="event.startAt ?? undefined">
+                  <strong>{{ formatDateBadge(event.startAt).day }}</strong>
+                  <span>{{ formatDateBadge(event.startAt).month }}</span>
+                </time>
+                <div class="attendee-event-copy">
                   <h3>{{ event.title }}</h3>
-                  <p>{{ event.venue }}</p>
+                  <p><MapPin aria-hidden="true" />{{ event.venue }}</p>
+                </div>
+                <div class="attendee-event-link">
                   <strong v-if="event.tiers?.length">
                     From {{ formatCentavos(Math.min(...event.tiers.map((tier) => tier.priceInCentavos))) }}
                   </strong>
+                  <ArrowUpRight aria-hidden="true" />
                 </div>
               </NuxtLink>
             </div>
@@ -166,13 +199,21 @@ function formatDate(value?: string | null) {
               <Ticket aria-hidden="true" />
             </div>
             <template v-if="nextTicket">
-              <div class="attendee-ticket-qr">
-                <ClientOnly>
-                  <QrcodeVue :value="nextTicket.ticketUuid" :size="148" level="H" />
-                </ClientOnly>
+              <div class="attendee-ticket-pass">
+                <div class="attendee-ticket-qr">
+                  <ClientOnly>
+                    <QrcodeVue :value="nextTicket.ticketUuid" :size="144" level="H" />
+                  </ClientOnly>
+                </div>
+                <div class="attendee-ticket-copy">
+                  <h3>{{ nextTicket.tier.event.title }}</h3>
+                  <span class="attendee-ticket-tier">{{ nextTicket.quantity }} × {{ nextTicket.tier.name }}</span>
+                  <button class="attendee-ticket-id" type="button" @click="copyTicketCode">
+                    <code>{{ nextTicket.ticketUuid.slice(0, 8) }}…{{ nextTicket.ticketUuid.slice(-6) }}</code>
+                    <span>{{ ticketCopied ? "Copied" : "Copy code" }}</span>
+                  </button>
+                </div>
               </div>
-              <h3>{{ nextTicket.tier.event.title }}</h3>
-              <p>{{ nextTicket.quantity }} × {{ nextTicket.tier.name }}</p>
               <NuxtLink class="button button-secondary attendee-ticket-link" to="/tickets">
                 View all tickets
               </NuxtLink>
@@ -198,9 +239,9 @@ function formatDate(value?: string | null) {
             <p v-else>
               Represent your student organization and request access to create campus events.
             </p>
-            <NuxtLink class="text-link" to="/profile">
+            <NuxtLink class="attendee-application-link" to="/profile">
               {{ application ? "View application" : "Apply to organize" }}
-              <ArrowUpRight aria-hidden="true" />
+              <span>↗</span>
             </NuxtLink>
           </section>
         </aside>

@@ -21,6 +21,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -30,18 +32,22 @@ public class CampusEventService {
   private final CampusEventRepository events;
   private final UserRepository users;
   private final TicketTierRepository tiers;
+  private final TextSanitizer textSanitizer;
 
   public CampusEventService(
     CampusEventRepository events,
     UserRepository users,
-    TicketTierRepository tiers
+    TicketTierRepository tiers,
+    TextSanitizer textSanitizer
   ) {
     this.events = events;
     this.users = users;
     this.tiers = tiers;
+    this.textSanitizer = textSanitizer;
   }
 
   @Transactional(readOnly = true)
+  @Cacheable(cacheNames = "published_events")
   public List<CampusEventResponse> published() {
     return toResponses(events.findByStatusOrderByStartAtAsc(EventStatus.PUBLISHED));
   }
@@ -54,7 +60,7 @@ public class CampusEventService {
     List<CampusEvent> visible = switch (actor.getRole()) {
       case SUPER_ADMIN -> events.findAll();
       case EVENT_ORGANIZER -> events.findByOrganizer_Id(actor.getId());
-      case ATTENDEE -> events.findByStatusOrOrganizer_IdOrderByStartAtAsc(EventStatus.PUBLISHED, actor.getId());
+      case ATTENDEE -> events.findByStatusOrderByStartAtAsc(EventStatus.PUBLISHED);
     };
     return toResponses(visible);
   }
@@ -65,9 +71,7 @@ public class CampusEventService {
       throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
     }
     CampusEvent event = events.findById(id).orElseThrow(() -> notFound("Event not found"));
-    if (actor.getRole() == Role.ATTENDEE
-      && event.getStatus() != EventStatus.PUBLISHED
-      && !event.getOrganizer().getId().equals(actor.getId())) {
+    if (actor.getRole() == Role.ATTENDEE && event.getStatus() != EventStatus.PUBLISHED) {
       throw notFound("Event not found");
     }
     if (actor.getRole() == Role.EVENT_ORGANIZER) ensureCanManage(actor, event);
@@ -75,9 +79,13 @@ public class CampusEventService {
   }
 
   @Transactional
+  @CacheEvict(cacheNames = {"published_events", "published_event_detail"}, allEntries = true)
   public CampusEventResponse create(EventRequest request, User actor) {
     if (actor == null) {
       throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
+    }
+    if (actor.getRole() == Role.ATTENDEE) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Attendees cannot create events");
     }
     validateEventDates(request.startAt(), request.endAt());
     User organizer = actor;
@@ -87,9 +95,10 @@ public class CampusEventService {
     }
 
     CampusEvent event = new CampusEvent();
-    event.setTitle(request.title());
-    event.setDescription(request.description());
-    event.setVenue(request.venue());
+    event.setTitle(textSanitizer.plainText(request.title()));
+    event.setDescription(textSanitizer.plainText(request.description()));
+    event.setVenue(textSanitizer.plainText(request.venue()));
+    event.setCategory(request.category() == null ? "OTHER" : request.category());
     event.setPosterUrl(request.posterUrl());
     event.setStartAt(request.startAt());
     event.setEndAt(request.endAt());
@@ -113,6 +122,7 @@ public class CampusEventService {
   }
 
   @Transactional
+  @CacheEvict(cacheNames = {"published_events", "published_event_detail"}, allEntries = true)
   public CampusEventResponse update(UUID id, EventRequest request, User actor) {
     if (actor == null) {
       throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
@@ -126,30 +136,38 @@ public class CampusEventService {
 
     if (request.title() != null) {
       if (request.title().isBlank()) throw badRequest("Event title cannot be blank");
-      event.setTitle(request.title());
+      event.setTitle(textSanitizer.plainText(request.title()));
     }
     if (request.description() != null) {
       if (request.description().isBlank()) throw badRequest("Event description cannot be blank");
-      event.setDescription(request.description());
+      event.setDescription(textSanitizer.plainText(request.description()));
     }
     if (request.venue() != null) {
       if (request.venue().isBlank()) throw badRequest("Event venue cannot be blank");
-      event.setVenue(request.venue());
+      event.setVenue(textSanitizer.plainText(request.venue()));
     }
+    if (request.category() != null) event.setCategory(request.category());
     if (request.posterUrl() != null) event.setPosterUrl(request.posterUrl());
     if (request.startAt() != null) event.setStartAt(request.startAt());
     if (request.endAt() != null) event.setEndAt(request.endAt());
     if (actor.getRole() == Role.SUPER_ADMIN && request.status() != null) {
       event.setStatus(request.status());
+      if (request.status() != EventStatus.REJECTED) event.setRejectionReason(null);
     }
     event.setUpdatedAt(Instant.now());
     return toResponses(List.of(events.save(event))).get(0);
   }
 
   @Transactional
-  public CampusEventResponse setStatus(UUID id, EventStatus status) {
+  @CacheEvict(cacheNames = {"published_events", "published_event_detail"}, allEntries = true)
+  public CampusEventResponse setStatus(UUID id, EventStatus status, String rejectionReason) {
     CampusEvent event = events.findById(id).orElseThrow(() -> notFound("Event not found"));
     event.setStatus(status);
+    event.setRejectionReason(
+      status == EventStatus.REJECTED && rejectionReason != null
+        ? textSanitizer.plainText(rejectionReason.trim())
+        : null
+    );
     event.setUpdatedAt(Instant.now());
     return toResponses(List.of(events.save(event))).get(0);
   }
@@ -172,6 +190,7 @@ public class CampusEventService {
   }
 
   @Transactional
+  @CacheEvict(cacheNames = {"published_events", "published_event_detail"}, allEntries = true)
   public void delete(UUID id) {
     if (!events.existsById(id)) throw notFound("Event not found");
     events.deleteById(id);
@@ -190,10 +209,12 @@ public class CampusEventService {
       event.getTitle(),
       event.getDescription(),
       event.getVenue(),
+      event.getCategory(),
       event.getPosterUrl(),
       event.getStartAt(),
       event.getEndAt(),
       event.getStatus(),
+      event.getRejectionReason(),
       new UserSummary(
         event.getOrganizer().getId(),
         event.getOrganizer().getUsername(),
@@ -226,8 +247,11 @@ public class CampusEventService {
     if (actor == null) {
       throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Authentication required");
     }
+    if (actor.getRole() == Role.ATTENDEE) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Attendees cannot manage events");
+    }
     if (actor.getRole() != Role.SUPER_ADMIN
-      && ((actor.getRole() != Role.EVENT_ORGANIZER && actor.getRole() != Role.ATTENDEE)
+      && (actor.getRole() != Role.EVENT_ORGANIZER
         || !event.getOrganizer().getId().equals(actor.getId()))) {
       throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You cannot manage this event");
     }

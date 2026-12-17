@@ -5,7 +5,10 @@ import { apiMessage } from "~/composables/useApi";
 import { usePayment } from "~/composables/usePayment";
 import { formatCentavos } from "~/utils/currency";
 
-definePageMeta({ middleware: "auth" });
+definePageMeta({
+  middleware: ["auth", "role"],
+  requiredRoles: ["ATTENDEE"],
+});
 
 const route = useRoute();
 const payment = usePayment();
@@ -75,7 +78,7 @@ const isTerminalFailure = computed(() =>
   <WorkspaceShell
     title="Payment status"
     eyebrow="Secure checkout"
-    description="Your order is updated only after the backend verifies the Xendit payment session."
+    description="Your order is updated only after the backend verifies the Xendit invoice."
   >
     <section class="panel payment-status-panel">
       <template v-if="isTerminalFailure">

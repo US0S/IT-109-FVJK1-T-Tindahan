@@ -67,7 +67,7 @@ $env:SEED_ATTENDEE_PASSWORD = "<local-attendee-password>"
 .\mvnw.cmd spring-boot:run
 ```
 
-`AUTH_COOKIE_SECURE` defaults to `false` for local HTTP. Set it to `true` behind HTTPS. Set `SEED_DEMO_DATA=false` to disable demo account/event creation.
+`AUTH_COOKIE_SECURE` defaults to `false` for local HTTP. Set it to `true` behind HTTPS. Demo account/event seeding is opt-in (`SEED_DEMO_DATA=true`); keep it disabled in production.
 
 The backend runs at `http://127.0.0.1:3002/api`.
 
@@ -88,10 +88,16 @@ Nuxt proxies `/api/**` to the Spring Boot backend.
 | Nickname          | Email                    | Password        | Role            |
 | ----------------- | ------------------------ | --------------- | --------------- |
 | `super_admin`     | `super.admin@campus.edu` | `SEED_SUPER_ADMIN_PASSWORD` | Super Admin |
+| `super_admin_2`   | `super.admin2@campus.edu` | `SEED_SUPER_ADMIN_PASSWORD` | Super Admin |
+| `super_admin_3`   | `super.admin3@campus.edu` | `SEED_SUPER_ADMIN_PASSWORD` | Super Admin |
 | `event_organizer` | `organizer@campus.edu`   | `SEED_ORGANIZER_PASSWORD`  | Event Organizer |
+| `event_organizer_2` | `organizer2@campus.edu` | `SEED_ORGANIZER_PASSWORD` | Event Organizer |
+| `event_organizer_3` | `organizer3@campus.edu` | `SEED_ORGANIZER_PASSWORD` | Event Organizer |
 | `campus_attendee` | `attendee@campus.edu`    | `SEED_ATTENDEE_PASSWORD`   | Attendee |
+| `campus_attendee_2` | `attendee2@campus.edu` | `SEED_ATTENDEE_PASSWORD` | Attendee |
+| `campus_attendee_3` | `attendee3@campus.edu` | `SEED_ATTENDEE_PASSWORD` | Attendee |
 
-Set the corresponding environment variables before starting the backend. Login uses email; the username/nickname is displayed after sign-in.
+Set the corresponding environment variables before starting the backend. All three demo accounts for each role share that role's local seed password. Login uses email; the username/nickname is displayed after sign-in.
 
 ## Validation
 

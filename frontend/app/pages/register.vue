@@ -5,28 +5,41 @@ import { emailPattern, passwordPattern, usernamePattern } from "~/utils/validati
 definePageMeta({ middleware: "guest" });
 
 const auth = useAuth();
+const runtimeConfig = useRuntimeConfig();
 const username = ref("");
 const email = ref("");
 const password = ref("");
 const role = ref<"ATTENDEE" | "EVENT_ORGANIZER">("ATTENDEE");
-const googleClientAvailable = Boolean(useRuntimeConfig().public.googleClientId);
+const googleClientAvailable = Boolean(runtimeConfig.public.googleClientId);
 const error = ref("");
 const loading = ref(false);
+const captchaToken = ref("");
+const captchaEnabled = String(runtimeConfig.public.captchaEnabled).toLowerCase() === "true";
+const captchaSiteKey = runtimeConfig.public.captchaSiteKey;
+const captchaProvider = runtimeConfig.public.captchaProvider;
+const captchaWidget = ref<{ reset: () => void } | null>(null);
 
 async function submit() {
   error.value = "";
+  if (captchaEnabled && !captchaToken.value) {
+    error.value = "Complete the CAPTCHA verification.";
+    return;
+  }
   if (!usernamePattern.test(username.value.trim())) {
     error.value =
       "Use a 3-20 character username or email address. Usernames can contain letters, numbers, and underscores.";
+    captchaWidget.value?.reset();
     return;
   }
   if (!emailPattern.test(email.value.trim())) {
     error.value = "Enter a valid email address.";
+    captchaWidget.value?.reset();
     return;
   }
   if (!passwordPattern.test(password.value)) {
     error.value =
       "Password must be 8-64 characters with uppercase, lowercase, and a number.";
+    captchaWidget.value?.reset();
     return;
   }
   loading.value = true;
@@ -36,10 +49,12 @@ async function submit() {
       email: email.value.trim(),
       password: password.value,
       role: role.value,
+      captchaToken: captchaToken.value,
     });
     await navigateTo(`/verify-email?email=${encodeURIComponent(email.value.trim())}`);
   } catch (caught) {
     error.value = apiMessage(caught, "Unable to create account.");
+    captchaWidget.value?.reset();
   } finally {
     loading.value = false;
   }
@@ -47,14 +62,8 @@ async function submit() {
 </script>
 
 <template>
-  <main class="auth-page">
-    <section class="auth-card">
-      <div class="brand">
-        <span class="brand-mark">
-          <img src="/campus-events-logo.jpg" alt="" />
-        </span>
-        <span>Campus Events</span>
-      </div>
+  <AuthSplitLayout>
+      <p class="workspace-eyebrow">Join the campus community</p>
       <h1>Create your account</h1>
       <p class="subtitle">Join the campus event community.</p>
 
@@ -69,6 +78,13 @@ async function submit() {
             required
           />
         </label>
+        <CaptchaWidget
+          v-if="captchaEnabled"
+          ref="captchaWidget"
+          v-model="captchaToken"
+          :site-key="captchaSiteKey"
+          :provider="captchaProvider"
+        />
         <label>
           Email
           <input
@@ -107,6 +123,5 @@ async function submit() {
       <p class="switch">
         Already registered? <NuxtLink to="/login">Sign in</NuxtLink>
       </p>
-    </section>
-  </main>
+  </AuthSplitLayout>
 </template>

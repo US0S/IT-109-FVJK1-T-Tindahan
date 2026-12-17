@@ -29,7 +29,7 @@ class XenditClientInvoiceTest {
       "Campus event ticket purchase",
       86_400,
       "http://localhost:3000/payment/processing?referenceId=ticket-reference",
-      "http://localhost:3000/payment/processing?referenceId=ticket-reference"
+      "http://localhost:3000/checkout?payment=cancelled&referenceId=ticket-reference"
     );
 
     server.expect(requestTo("https://api.xendit.co/v2/invoices"))
@@ -45,7 +45,7 @@ class XenditClientInvoiceTest {
           "description":"Campus event ticket purchase",
           "invoice_duration":86400,
           "success_redirect_url":"http://localhost:3000/payment/processing?referenceId=ticket-reference",
-          "failure_redirect_url":"http://localhost:3000/payment/processing?referenceId=ticket-reference"
+          "failure_redirect_url":"http://localhost:3000/checkout?payment=cancelled&referenceId=ticket-reference"
         }
         """))
       .andRespond(withSuccess("""

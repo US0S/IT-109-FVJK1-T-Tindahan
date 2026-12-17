@@ -20,23 +20,27 @@ public class AuthService {
   private final JwtService jwtService;
   private final EmailVerificationService emailVerification;
   private final GoogleAuthService googleAuth;
+  private final CaptchaService captcha;
 
   public AuthService(
     UserRepository users,
     PasswordEncoder passwordEncoder,
     JwtService jwtService,
     EmailVerificationService emailVerification,
-    GoogleAuthService googleAuth
+    GoogleAuthService googleAuth,
+    CaptchaService captcha
   ) {
     this.users = users;
     this.passwordEncoder = passwordEncoder;
     this.jwtService = jwtService;
     this.emailVerification = emailVerification;
     this.googleAuth = googleAuth;
+    this.captcha = captcha;
   }
 
   @Transactional
   public Map<String, Object> register(AuthDtos.RegisterRequest request) {
+    captcha.verify(request.captchaToken());
     String username = request.username().toLowerCase(Locale.ROOT);
     String email = request.email().trim().toLowerCase(Locale.ROOT);
     if (users.findByUsername(username).isPresent()) {
@@ -65,6 +69,7 @@ public class AuthService {
 
   @Transactional(readOnly = true)
   public AuthDtos.AuthResponse authenticate(AuthDtos.LoginRequest request) {
+    captcha.verify(request.captchaToken());
     String email = request.email().trim().toLowerCase(Locale.ROOT);
     User user = users.findByEmail(email)
       .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid email or password"));

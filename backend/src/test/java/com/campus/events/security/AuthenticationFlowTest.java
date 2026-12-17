@@ -2,6 +2,7 @@ package com.campus.events.security;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -13,6 +14,7 @@ import com.campus.events.repository.UserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -29,6 +31,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import org.mockito.ArgumentCaptor;
 import static org.mockito.Mockito.verify;
 
@@ -142,6 +145,144 @@ class AuthenticationFlowTest {
   }
 
   @Test
+  void passwordResetRequiresAdminApprovalAndInvalidatesThePreviousSession() throws Exception {
+    User attendee = new User();
+    attendee.setUsername("reset_attendee");
+    attendee.setEmail("reset.attendee@campus.test");
+    attendee.setPassword(passwordEncoder.encode("OldPassword1!"));
+    attendee.setRole(Role.ATTENDEE);
+    attendee.setEmailVerified(true);
+    users.saveAndFlush(attendee);
+
+    User admin = new User();
+    admin.setUsername("reset_admin");
+    admin.setEmail("reset.admin@campus.test");
+    admin.setPassword(passwordEncoder.encode("AdminPassword1!"));
+    admin.setRole(Role.SUPER_ADMIN);
+    admin.setEmailVerified(true);
+    users.saveAndFlush(admin);
+
+    MvcResult attendeeLogin = mockMvc.perform(post("/api/auth/login")
+        .contentType(MediaType.APPLICATION_JSON)
+        .content(objectMapper.writeValueAsString(Map.of(
+          "email", attendee.getEmail(),
+          "password", "OldPassword1!"
+        ))))
+      .andExpect(status().isOk())
+      .andReturn();
+    String attendeeJwt = objectMapper.readTree(attendeeLogin.getResponse().getContentAsString())
+      .path("accessToken").asText();
+
+    String requestBody = objectMapper.writeValueAsString(Map.of(
+      "email", attendee.getEmail(),
+      "reason", "I cannot access my password"
+    ));
+    MvcResult knownEmailResponse = mockMvc.perform(post("/api/auth/forgot-password")
+        .contentType(MediaType.APPLICATION_JSON)
+        .content(requestBody))
+      .andExpect(status().isOk())
+      .andReturn();
+    MvcResult unknownEmailResponse = mockMvc.perform(post("/api/auth/forgot-password")
+        .contentType(MediaType.APPLICATION_JSON)
+        .content("""
+          {"email":"unknown.account@campus.test","reason":"I cannot access my password"}
+          """))
+      .andExpect(status().isOk())
+      .andReturn();
+    assertEquals(
+      objectMapper.readTree(knownEmailResponse.getResponse().getContentAsString()).path("message").asText(),
+      objectMapper.readTree(unknownEmailResponse.getResponse().getContentAsString()).path("message").asText()
+    );
+
+    mockMvc.perform(get("/api/admin/password-reset-requests"))
+      .andExpect(status().isUnauthorized());
+    mockMvc.perform(get("/api/admin/password-reset-requests")
+        .cookie(new Cookie("campus_session", attendeeJwt)))
+      .andExpect(status().isForbidden());
+
+    MvcResult adminLogin = mockMvc.perform(post("/api/auth/login")
+        .contentType(MediaType.APPLICATION_JSON)
+        .content(objectMapper.writeValueAsString(Map.of(
+          "email", admin.getEmail(),
+          "password", "AdminPassword1!"
+        ))))
+      .andExpect(status().isOk())
+      .andReturn();
+    String adminJwt = objectMapper.readTree(adminLogin.getResponse().getContentAsString())
+      .path("accessToken").asText();
+    mockMvc.perform(get("/api/admin/password-reset-requests")
+        .param("page", "0")
+        .param("size", "1")
+        .cookie(new Cookie("campus_session", adminJwt)))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.items[0].status").value("PENDING"))
+      .andExpect(jsonPath("$.pageSize").value(1))
+      .andExpect(jsonPath("$.pendingCount").value(1));
+    mockMvc.perform(get("/api/admin/password-reset-requests")
+        .param("q", "reset.attendee")
+        .cookie(new Cookie("campus_session", adminJwt)))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.totalItems").value(1))
+      .andExpect(jsonPath("$.items[0].email").value("reset.attendee@campus.test"));
+
+    MvcResult queue = mockMvc.perform(get("/api/admin/password-reset-requests")
+        .param("status", "PENDING")
+        .cookie(new Cookie("campus_session", adminJwt)))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.items[0].status").value("PENDING"))
+      .andExpect(jsonPath("$.pageSize").value(15))
+      .andReturn();
+    String requestId = objectMapper.readTree(queue.getResponse().getContentAsString())
+      .path("items").get(0).path("id").asText();
+
+    mockMvc.perform(patch("/api/admin/password-reset-requests/" + requestId + "/approve")
+        .cookie(new Cookie("campus_session", adminJwt))
+        .contentType(MediaType.APPLICATION_JSON)
+        .content("""
+          {"notes":"Identity reviewed"}
+          """))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.status").value("APPROVED"));
+
+    ArgumentCaptor<SimpleMailMessage> resetEmail = ArgumentCaptor.forClass(SimpleMailMessage.class);
+    verify(mailSender).send(resetEmail.capture());
+    Matcher tokenMatch = Pattern.compile("/reset-password\\?token=([A-Za-z0-9_-]+)")
+      .matcher(resetEmail.getValue().getText());
+    assertTrue(tokenMatch.find());
+    String rawToken = tokenMatch.group(1);
+
+    mockMvc.perform(get("/api/auth/reset-password/validate").param("token", rawToken))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.valid").value(true));
+    mockMvc.perform(post("/api/auth/reset-password")
+        .contentType(MediaType.APPLICATION_JSON)
+        .content(objectMapper.writeValueAsString(Map.of(
+          "token", rawToken,
+          "newPassword", "NewPassword1!"
+        ))))
+      .andExpect(status().isOk());
+
+    mockMvc.perform(get("/api/me").cookie(new Cookie("campus_session", attendeeJwt)))
+      .andExpect(status().isUnauthorized());
+    mockMvc.perform(post("/api/auth/login")
+        .contentType(MediaType.APPLICATION_JSON)
+        .content(objectMapper.writeValueAsString(Map.of(
+          "email", attendee.getEmail(),
+          "password", "OldPassword1!"
+        ))))
+      .andExpect(status().isUnauthorized());
+    mockMvc.perform(post("/api/auth/login")
+        .contentType(MediaType.APPLICATION_JSON)
+        .content(objectMapper.writeValueAsString(Map.of(
+          "email", attendee.getEmail(),
+          "password", "NewPassword1!"
+        ))))
+      .andExpect(status().isOk());
+    mockMvc.perform(get("/api/auth/reset-password/validate").param("token", rawToken))
+      .andExpect(status().isBadRequest());
+  }
+
+  @Test
   void publishedEventsRemainPublic() throws Exception {
     mockMvc.perform(get("/api/campus-events/published"))
       .andExpect(status().isOk())
@@ -149,7 +290,7 @@ class AuthenticationFlowTest {
   }
 
   @Test
-  void attendeesAndOrganizersCanCreateEventsWithInitialTiers() throws Exception {
+  void onlyOrganizersCanCreateEventsWithInitialTiers() throws Exception {
     for (Role role : List.of(Role.ATTENDEE, Role.EVENT_ORGANIZER)) {
       String rolePrefix = role == Role.ATTENDEE ? "attendee" : "organizer";
       String suffix = rolePrefix + UUID.randomUUID().toString().substring(0, 6);
@@ -172,6 +313,13 @@ class AuthenticationFlowTest {
       String token = objectMapper.readTree(login.getResponse().getContentAsString())
         .path("accessToken").asText();
 
+      if (role == Role.ATTENDEE) {
+        mockMvc.perform(get("/api/campus-events")
+            .cookie(new Cookie("campus_session", token)))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$").isArray());
+      }
+
       mockMvc.perform(post("/api/campus-events")
           .cookie(new Cookie("campus_session", token))
           .contentType(MediaType.APPLICATION_JSON)
@@ -185,10 +333,26 @@ class AuthenticationFlowTest {
               "tiers":[{"name":"General","priceInCentavos":10000,"capacity":40}]
             }
             """))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.status").value("PENDING_APPROVAL"))
-        .andExpect(jsonPath("$.tiers[0].priceInCentavos").value(10000))
-        .andExpect(jsonPath("$.tiers[0].capacity").value(40));
+        .andExpect(role == Role.ATTENDEE ? status().isForbidden() : status().isOk());
+      if (role == Role.EVENT_ORGANIZER) {
+        mockMvc.perform(post("/api/campus-events")
+            .cookie(new Cookie("campus_session", token))
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("""
+              {
+                "title":"Owner-created event",
+                "description":"A campus event created by its owner.",
+                "venue":"Main Hall",
+                "startAt":"2027-01-10T09:00:00Z",
+                "endAt":"2027-01-10T12:00:00Z",
+                "tiers":[{"name":"General","priceInCentavos":10000,"capacity":40}]
+              }
+              """))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.status").value("PENDING_APPROVAL"))
+          .andExpect(jsonPath("$.tiers[0].priceInCentavos").value(10000))
+          .andExpect(jsonPath("$.tiers[0].capacity").value(40));
+      }
     }
   }
 }

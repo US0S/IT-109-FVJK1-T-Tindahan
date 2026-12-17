@@ -24,6 +24,8 @@ public class TicketOrder {
   @Column(unique = true, nullable = false)
   private UUID ticketUuid = UUID.randomUUID();
   private int quantity = 1;
+  @Column(nullable = false)
+  private int unitPriceInCentavos;
 
   @Enumerated(EnumType.STRING)
   private TicketStatus status = TicketStatus.UNPAID;
@@ -33,6 +35,10 @@ public class TicketOrder {
   private String paymentReference;
   private Instant paidAt;
   private Instant usedAt;
+  private Instant qrEmailSentAt;
+  @ManyToOne(fetch = FetchType.LAZY)
+  @JoinColumn(name = "used_by")
+  private User verifiedBy;
   private Instant createdAt = Instant.now();
 
   public UUID getId() { return id; }
@@ -45,6 +51,8 @@ public class TicketOrder {
   public void setTicketUuid(UUID ticketUuid) { this.ticketUuid = ticketUuid; }
   public int getQuantity() { return quantity; }
   public void setQuantity(int quantity) { this.quantity = quantity; }
+  public int getUnitPriceInCentavos() { return unitPriceInCentavos; }
+  public void setUnitPriceInCentavos(int unitPriceInCentavos) { this.unitPriceInCentavos = unitPriceInCentavos; }
   public TicketStatus getStatus() { return status; }
   public void setStatus(TicketStatus status) { this.status = status; }
   public PaymentSession getPaymentSession() { return paymentSession; }
@@ -54,6 +62,10 @@ public class TicketOrder {
   public Instant getPaidAt() { return paidAt; }
   public void setPaidAt(Instant paidAt) { this.paidAt = paidAt; }
   public Instant getUsedAt() { return usedAt; }
+  public Instant getQrEmailSentAt() { return qrEmailSentAt; }
+  public void setQrEmailSentAt(Instant qrEmailSentAt) { this.qrEmailSentAt = qrEmailSentAt; }
   public void setUsedAt(Instant usedAt) { this.usedAt = usedAt; }
+  public User getVerifiedBy() { return verifiedBy; }
+  public void setVerifiedBy(User verifiedBy) { this.verifiedBy = verifiedBy; }
   public Instant getCreatedAt() { return createdAt; }
 }

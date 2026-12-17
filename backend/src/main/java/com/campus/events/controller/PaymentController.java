@@ -30,7 +30,7 @@ public class PaymentController {
     @Valid @RequestBody CheckoutRequest request,
     @AuthenticationPrincipal User actor
   ) {
-    return payments.checkout(request.orderIds(), request.contactName(), actor);
+    return payments.checkout(request.orderIds(), actor);
   }
 
   @GetMapping("/{referenceId}")

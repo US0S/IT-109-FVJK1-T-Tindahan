@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 import com.campus.events.dto.TicketOrderDtos.OrderRequest;
 import com.campus.events.dto.TicketOrderResponse;
@@ -30,6 +31,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.HttpStatus;
 
 @ExtendWith(MockitoExtension.class)
 class TicketOrderServiceTest {
@@ -75,6 +77,7 @@ class TicketOrderServiceTest {
     assertEquals(TicketStatus.UNPAID, order.status());
     assertEquals(2, order.quantity());
     assertEquals(3, tier.getSoldCount());
+    assertEquals(15000, order.tier().priceInCentavos());
     assertNotNull(order.ticketUuid());
     verify(tiers).findByIdForUpdate(tier.getId());
   }
@@ -83,13 +86,28 @@ class TicketOrderServiceTest {
   void createRejectsQuantityThatWouldExceedCapacity() {
     when(tiers.findByIdForUpdate(tier.getId())).thenReturn(Optional.of(tier));
 
-    assertThrows(ResponseStatusException.class, () -> service.create(
+    ResponseStatusException conflict = assertThrows(ResponseStatusException.class, () -> service.create(
       new OrderRequest(tier.getId(), 3, null, null),
       attendee
     ));
 
+    assertEquals(HttpStatus.CONFLICT, conflict.getStatusCode());
+    assertTrue(conflict.getReason().contains("Only 2 tickets remain"));
     assertEquals(1, tier.getSoldCount());
     verify(orders, never()).save(any(TicketOrder.class));
+  }
+
+  @Test
+  void attendeeCanMakeSeparateReservationsForTheSameTier() {
+    when(tiers.findByIdForUpdate(tier.getId())).thenReturn(Optional.of(tier));
+    when(orders.save(any(TicketOrder.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+    TicketOrderResponse first = service.create(new OrderRequest(tier.getId(), 1, null, null), attendee);
+    TicketOrderResponse second = service.create(new OrderRequest(tier.getId(), 1, null, null), attendee);
+
+    assertNotEquals(first.ticketUuid(), second.ticketUuid());
+    assertEquals(3, tier.getSoldCount());
+    verify(orders, org.mockito.Mockito.times(2)).save(any(TicketOrder.class));
   }
 
   @Test

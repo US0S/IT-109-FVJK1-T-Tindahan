@@ -29,7 +29,7 @@ class PaymentServiceReturnUrlTest {
 
     ResponseStatusException exception = assertThrows(
       ResponseStatusException.class,
-      () -> service.checkout(List.of(UUID.randomUUID()), "Attendee", new User())
+      () -> service.checkout(List.of(UUID.randomUUID()), new User())
     );
 
     assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exception.getStatusCode());
@@ -42,12 +42,8 @@ class PaymentServiceReturnUrlTest {
   void allowsHttpsAndLocalHttpFrontendReturnUrls() {
     assertTrue(createService("https://events.example.test").canReturnToFrontend());
     assertTrue(createService("http://localhost:3000").canReturnToFrontend());
-    org.junit.jupiter.api.Assertions.assertFalse(
-      createService("http://127.0.0.1:3000").canReturnToFrontend()
-    );
-    org.junit.jupiter.api.Assertions.assertFalse(
-      createService("http://[::1]:3000").canReturnToFrontend()
-    );
+    assertTrue(createService("http://127.0.0.1:3000").canReturnToFrontend());
+    assertTrue(createService("http://[::1]:3000").canReturnToFrontend());
     org.junit.jupiter.api.Assertions.assertFalse(
       createService("http://192.168.1.20:3000").canReturnToFrontend()
     );
